@@ -92,6 +92,12 @@ if (!class_exists('AngellEYE_Updater') && !function_exists('angell_updater_notic
     }
 
     function angelleye_updater_dismissible_admin_notice() {
+        // Hides the notice for every admin, so only allow users who can
+        // install the plugin. No nonce: other Angell EYE plugins define the
+        // same function and post this action without one.
+        if (!current_user_can('activate_plugins')) {
+            wp_send_json_error(null, 403);
+        }
         set_transient( 'angelleye_updater_notice_hide', 'yes', MONTH_IN_SECONDS );
     }
     if ( false === ( $angelleye_updater_notice_hide = get_transient( 'angelleye_updater_notice_hide' ) ) ) {

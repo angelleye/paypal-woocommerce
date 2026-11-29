@@ -4,6 +4,11 @@ defined('ABSPATH') || exit;
 
 class AngellEYE_PayPal_PPCP_Seller_Onboarding {
 
+    const MULTI_ACCOUNT_ONBOARD_TOKEN_META = '_angelleye_ppcp_multi_account_onboard_token';
+    // Invitations are emailed, so leave the vendor time to act on them.
+    const MULTI_ACCOUNT_ONBOARD_TOKEN_TTL = 30 * DAY_IN_SECONDS;
+    private $multi_account_onboard_tokens = array();
+
     public $dcc_applies;
     public $ppcp_host;
     public $testmode;
@@ -149,9 +154,22 @@ class AngellEYE_PayPal_PPCP_Seller_Onboarding {
             } else {
                 $testmode = 'no';
             }
+            // The return URL is public (wc-api) and the vendor usually comes
+            // back from PayPal without a WordPress login, so the URL carries
+            // a one-time token for this account. Only its hash is stored.
+            // Reused within the request: a multipart email renders the link
+            // in both its HTML and plain text parts.
+            if (empty($this->multi_account_onboard_tokens[$post_id])) {
+                $this->multi_account_onboard_tokens[$post_id] = wp_generate_password(32, false);
+                update_post_meta($post_id, self::MULTI_ACCOUNT_ONBOARD_TOKEN_META, array(
+                    'hash' => hash('sha256', $this->multi_account_onboard_tokens[$post_id]),
+                    'expires' => time() + self::MULTI_ACCOUNT_ONBOARD_TOKEN_TTL,
+                ));
+            }
+            $onboard_token = $this->multi_account_onboard_tokens[$post_id];
             $body = array(
                 'testmode' => $testmode,
-                'return_url' => add_query_arg(array('testmode' => $testmode, 'post_id' => $post_id), WC()->api_request_url('AngellEYE_PayPal_PPCP_Seller_Onboarding')),
+                'return_url' => add_query_arg(array('testmode' => $testmode, 'post_id' => $post_id, 'onboard_token' => $onboard_token), WC()->api_request_url('AngellEYE_PayPal_PPCP_Seller_Onboarding')),
                 'return_url_description' => __(
                     'Return to your shop.', 'paypal-for-woocommerce'
                 ),
@@ -534,12 +552,15 @@ class AngellEYE_PayPal_PPCP_Seller_Onboarding {
             if (!isset($_GET['post_id'])) {
                 return;
             }
-            $post_id = $_GET['post_id'];
+            $post_id = absint($_GET['post_id']);
+            if (!$this->angelleye_ppcp_is_valid_multi_account_onboard_request($post_id, wc_clean(wp_unslash($_GET['onboard_token'] ?? '')))) {
+                wp_die(esc_html__('This PayPal onboarding link is invalid or has expired. Please ask the store owner to send a new invitation.', 'paypal-for-woocommerce'), '', array('response' => 403));
+            }
+            // Single use: a link that has completed onboarding cannot be replayed.
+            delete_post_meta($post_id, self::MULTI_ACCOUNT_ONBOARD_TOKEN_META);
             if (isset($_GET['testmode']) && 'yes' === $_GET['testmode']) {
                 $this->is_sandbox = true;
             }
-            $this->setting_obj->set('enabled', 'yes');
-            $this->setting_obj->set('testmode', ($this->is_sandbox) ? 'yes' : 'no');
             $this->host = ($this->is_sandbox) ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com';
             $merchant_id = sanitize_text_field(wp_unslash($_GET['merchantIdInPayPal']));
             if (isset($_GET['merchantId'])) {
@@ -696,6 +717,21 @@ class AngellEYE_PayPal_PPCP_Seller_Onboarding {
         return $this->angelleye_track_seller_onboarding_status_from_cache($merchant_id, true);
     }
 
+    /**
+     * The multi-account onboarding return URL is public, so it is only
+     * accepted for a multi-account post with the token issued for it.
+     */
+    private function angelleye_ppcp_is_valid_multi_account_onboard_request($post_id, $onboard_token) {
+        if (empty($post_id) || empty($onboard_token) || 'microprocessing' !== get_post_type($post_id)) {
+            return false;
+        }
+        $stored = get_post_meta($post_id, self::MULTI_ACCOUNT_ONBOARD_TOKEN_META, true);
+        if (!is_array($stored) || empty($stored['hash']) || empty($stored['expires']) || time() > (int) $stored['expires']) {
+            return false;
+        }
+        return hash_equals($stored['hash'], hash('sha256', $onboard_token));
+    }
+
     public function is_valid_site_request() {
         if (!isset($_REQUEST['section']) || !in_array(sanitize_text_field(wp_unslash($_REQUEST['section'])), array('angelleye_ppcp'), true)) {
             return false;
@@ -756,6 +792,9 @@ class AngellEYE_PayPal_PPCP_Seller_Onboarding {
     }
 
     public function angelleye_ppcp_onboard_email_sendy_subscription() {
+        if (!current_user_can('manage_woocommerce') || false === check_ajax_referer('angelleye-admin-ajax', 'security', false)) {
+            wp_send_json_error(null, 403);
+        }
         global $wp;
         if (!empty($_SERVER['HTTP_REFERER'])) {
             $current_url = $_SERVER['HTTP_REFERER'];

@@ -166,14 +166,14 @@ if ( ! class_exists( 'AngellEYE_Push_Notifications' ) ) {
                     </div>
                 </div>
                 <div class="angelleye-notice-cta">
-                    <button type="button" class="angelleye-notice-dismiss angelleye-dismiss-welcome" data-msg="<?php echo esc_attr( $id ); ?>" data-action="<?php echo esc_attr( $this->dismiss_action ); ?>">Dismiss</button>
+                    <button type="button" class="angelleye-notice-dismiss angelleye-dismiss-welcome" data-msg="<?php echo esc_attr( $id ); ?>" data-action="<?php echo esc_attr( $this->dismiss_action ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( $this->dismiss_action ) ); ?>">Dismiss</button>
                 </div>
             </div>
             <?php
         }
 
         public function handle_dismiss() {
-            if ( ! is_user_logged_in() ) {
+            if ( ! is_user_logged_in() || false === check_ajax_referer( $this->dismiss_action, 'security', false ) ) {
                 wp_send_json_error();
             }
             $message_id = isset( $_POST['data'] ) ? sanitize_text_field( wp_unslash( $_POST['data'] ) ) : '';
@@ -203,7 +203,7 @@ if ( ! class_exists( 'AngellEYE_Push_Notifications' ) ) {
                     var action = $btn.data('action');
                     if (!action) { return; }
                     $btn.closest('.angelleye-notice').fadeOut(600, function () { $(this).remove(); });
-                    $.post(ajaxurl, { action: action, data: msg });
+                    $.post(ajaxurl, { action: action, data: msg, security: $btn.data('nonce') });
                 });
             })(jQuery);
             </script>

@@ -481,7 +481,8 @@ jQuery(document).ready(function ($) {
     jQuery("#angelleye_ppcp_email_confirm").click(function () {
         var data = {
             'action': 'angelleye_ppcp_onboard_email_sendy_subscription',
-            'email': jQuery('#angelleye_ppcp_sendy_email').val()
+            'email': jQuery('#angelleye_ppcp_sendy_email').val(),
+            'security': angelleye_admin.ajax_nonce
         };
         jQuery.post(ajaxurl, data, function () {
         }).done(function (response) {

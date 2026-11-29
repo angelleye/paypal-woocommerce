@@ -476,6 +476,7 @@ if (!class_exists('AngellEYE_Gateway_Paypal')) {
             }
             $this->use_wp_locale_code = !empty($this->pp_settings['use_wp_locale_code']) ? $this->pp_settings['use_wp_locale_code'] : 'yes';
             $translation_array = array(
+                'ajax_nonce' => wp_create_nonce('angelleye-admin-ajax'),
                 'is_ssl' => is_ssl() ? "yes" : "no",
                 'choose_image' => __('Choose Image', 'paypal-for-woocommerce'),
                 'payment_method' => $payment_method,
@@ -1396,6 +1397,9 @@ if (!class_exists('AngellEYE_Gateway_Paypal')) {
         }
 
         public function angelleye_handle_plugin_deactivation_request() {
+            if (!current_user_can('activate_plugins') || false === check_ajax_referer('angelleye-ajax', 'nonce', false)) {
+                wp_send_json_error(null, 403);
+            }
             $log_url = wc_clean($_SERVER['HTTP_HOST']);
             $log_plugin_id = 1;
             $web_services_url = 'http://www.angelleye.com/web-services/wordpress/update-plugin-status.php';
