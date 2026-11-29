@@ -368,6 +368,7 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                     global $woocommerce;
                     $paymentMethod = $_REQUEST['angelleye_ppcp_payment_method_title'] ?? null;
                     $woo_order_id = $_POST['woo_order_id'] ?? null;
+                    $shipping_address = null;
                     if (isset($_REQUEST['shipping_address_source'])) {
                         $shipping_address = json_decode(stripslashes($_REQUEST['shipping_address_source']), true);
                         $shipping_address = $shipping_address['shippingDetails'] ?? null;
@@ -389,11 +390,21 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                             isset($shipping_address['countryCode']) && $woocommerce->customer->set_shipping_country($shipping_address['countryCode']);
                             isset($shipping_address['locality']) && $woocommerce->customer->set_shipping_city($shipping_address['locality']);
                             isset($shipping_address['administrativeArea']) && $woocommerce->customer->set_shipping_state($shipping_address['administrativeArea']);
+                            if (!empty($shipping_address['phoneNumber']) && method_exists($woocommerce->customer, 'set_shipping_phone')) {
+                                $woocommerce->customer->set_shipping_phone(wc_clean($shipping_address['phoneNumber']));
+                            }
                         }
                     }
+                    // Google Pay sends the phone on the billing address and,
+                    // when shipping is required, on the shipping contact too.
+                    // Prefer the billing one and fall back to the shipping one.
+                    $wallet_billing_phone = $shipping_address['phoneNumber'] ?? '';
                     if (isset($_REQUEST['billing_address_source'])) {
                         $billing_address = json_decode(stripslashes($_REQUEST['billing_address_source']), true);
                         $billing_address = $billing_address['billingDetails'] ?? null;
+                        if (!empty($billing_address['phoneNumber'])) {
+                            $wallet_billing_phone = $billing_address['phoneNumber'];
+                        }
                         if (!empty($billing_address)) {
                             isset($billing_address['givenName']) && $woocommerce->customer->set_billing_first_name($billing_address['givenName']);
 
@@ -413,6 +424,9 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                             isset($billing_address['locality']) && $woocommerce->customer->set_billing_city($billing_address['locality']);
                             isset($billing_address['administrativeArea']) && $woocommerce->customer->set_billing_state($billing_address['administrativeArea']);
                         }
+                    }
+                    if (!empty($wallet_billing_phone)) {
+                        $woocommerce->customer->set_billing_phone(wc_clean($wallet_billing_phone));
                     }
                     $orderTotal = WC()->cart->get_total('');
                     $addToCart = $_REQUEST['angelleye_ppcp-add-to-cart'] ?? null;
