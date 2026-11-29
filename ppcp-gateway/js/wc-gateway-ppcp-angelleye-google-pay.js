@@ -161,15 +161,39 @@ class GooglePayCheckoutButton {
             if (!additionalData.thisObject.blockHandlers) {
                 angelleyeOrder.showProcessingSpinner();
             }
-            additionalData.thisObject.processPayment(additionalData, paymentData)
-                .then(function (data) {
+            let isSheetClosed = false;
+            // Answers Google Pay so its sheet closes. Called early when 3D
+            // Secure is required, because the challenge is drawn on the page
+            // and would otherwise sit behind the sheet until it times out.
+            const closeSheet = () => {
+                if (!isSheetClosed) {
+                    isSheetClosed = true;
                     resolve({ transactionState: "SUCCESS" });
-                })
+                }
+            };
+            additionalData.thisObject.processPayment(additionalData, paymentData, closeSheet)
+                .then(closeSheet)
                 .catch(function (error) {
                     let errorMessage = additionalData.thisObject.parseErrorMessage(error);
                     angelleyeOrder.hideProcessingSpinner();
-                    additionalData.thisObject.showError(errorMessage);
-                    resolve({ transactionState: "ERROR" });
+                    // processPayment() has already shown its own failures.
+                    if (!error || !error.isHandled) {
+                        additionalData.thisObject.showError(errorMessage);
+                    }
+                    if (isSheetClosed) {
+                        // The error is shown on the page instead.
+                        return;
+                    }
+                    isSheetClosed = true;
+                    resolve({
+                        transactionState: "ERROR",
+                        error: {
+                            intent: "PAYMENT_AUTHORIZATION",
+                            reason: "PAYMENT_DATA_INVALID",
+                            // Server errors can carry WooCommerce notice markup.
+                            message: jQuery('<div>').html((error && error.message) ? error.message : '').text().trim() || localizedMessages.general_error_message,
+                        },
+                    });
                 });
         });
     }
@@ -208,7 +232,7 @@ class GooglePayCheckoutButton {
         });
     }
 
-    async processPayment(additionalData, paymentData) {
+    async processPayment(additionalData, paymentData, closeSheet = () => {}) {
         try {
             console.log('processPayment', additionalData, JSON.stringify(paymentData));
             let thisObject = additionalData.thisObject;
@@ -233,51 +257,73 @@ class GooglePayCheckoutButton {
                 orderId: orderID,
                 paymentMethodData: paymentData.paymentMethodData,
             });
-            if (status === "APPROVED" && thisObject.blockHandlers) {
+            angelleyeJsErrorLogger.addToLog(thisObject.errorLogId, 'Google Pay confirmOrder status: ' + status);
+            if (status === "PAYER_ACTION_REQUIRED") {
+                // The card issuer requires 3D Secure. Close the Google Pay
+                // sheet first so the challenge is visible and the sheet does
+                // not end in REQUEST_TIMEOUT while the buyer completes it.
+                closeSheet();
+                await thisObject.completePayerAction(orderID);
+            } else if (status !== "APPROVED") {
+                throw new Error(localizedMessages.general_error_message);
+            }
+
+            if (thisObject.blockHandlers) {
                 angelleyeOrder.ppcp_block_wallet = null;
                 thisObject.blockHandlers.onApproved(orderID, paymentData);
                 return { transactionState: "SUCCESS" };
-            } else if (status === "APPROVED") {
-                // check if the billing address details are available
-                // Do not run this service on checkout page as user already provides all details there
-                if (!angelleyeOrder.isCheckoutPage()) {
-                    let billingDetails;
-                    let shippingDetails = paymentData.shippingAddress;
-                    if (paymentData.paymentMethodData && paymentData.paymentMethodData.info && paymentData.paymentMethodData.info.billingAddress) {
-                        billingDetails = paymentData.paymentMethodData.info.billingAddress;
-                    }
-                    if (paymentData.email) {
-                        if (!billingDetails) {
-                            billingDetails = {};
-                        }
-                        billingDetails.emailAddress = paymentData.email;
-                    }
-                    await angelleyeOrder.shippingAddressUpdate({shippingDetails}, {billingDetails}, additionalData.thisObject.errorLogId);
-                }
-                /* Capture the Order */
-                angelleyeOrder.approveOrder({orderID: orderID, payerID: ''});
-                return { transactionState: "SUCCESS" };
-            } else {
-                if (thisObject.blockHandlers) {
-                    thisObject.showError(localizedMessages.general_error_message);
-                }
-                return { transactionState: "ERROR" };
             }
+            // check if the billing address details are available
+            // Do not run this service on checkout page as user already provides all details there
+            if (!angelleyeOrder.isCheckoutPage()) {
+                let billingDetails;
+                let shippingDetails = paymentData.shippingAddress;
+                if (paymentData.paymentMethodData && paymentData.paymentMethodData.info && paymentData.paymentMethodData.info.billingAddress) {
+                    billingDetails = paymentData.paymentMethodData.info.billingAddress;
+                }
+                if (paymentData.email) {
+                    if (!billingDetails) {
+                        billingDetails = {};
+                    }
+                    billingDetails.emailAddress = paymentData.email;
+                }
+                await angelleyeOrder.shippingAddressUpdate({shippingDetails}, {billingDetails}, additionalData.thisObject.errorLogId);
+            }
+            /* Capture the Order */
+            angelleyeOrder.approveOrder({orderID: orderID, payerID: ''});
+            return { transactionState: "SUCCESS" };
         } catch (error) {
             console.log('processPaymentError', error);
+            let errorMessage = additionalData.thisObject.parseErrorMessage(error);
             if (additionalData.thisObject.blockHandlers) {
-                additionalData.thisObject.showError(additionalData.thisObject.parseErrorMessage(error));
+                additionalData.thisObject.showError(errorMessage);
             } else {
-                angelleyeOrder.handleCreateOrderError(additionalData.thisObject.parseErrorMessage(error), additionalData.thisObject.errorLogId);
+                angelleyeOrder.handleCreateOrderError(errorMessage, additionalData.thisObject.errorLogId);
             }
-
-            return {
-                transactionState: "ERROR",
-                error: {
-                    message: error.message,
-                },
-            };
+            // Reject so onPaymentAuthorized() reports ERROR to Google Pay
+            // instead of SUCCESS, which closed the sheet and left the page
+            // spinning.
+            let handledError = new Error(errorMessage && errorMessage.message ? errorMessage.message : errorMessage);
+            handledError.isHandled = true;
+            throw handledError;
         }
+    }
+
+    /**
+     * Opens PayPal's 3D Secure challenge for an order that confirmOrder()
+     * returned as PAYER_ACTION_REQUIRED. Whether the buyer passed it is
+     * settled at capture, which PayPal refuses for an unauthenticated order.
+     */
+    async completePayerAction(orderID) {
+        angelleyeJsErrorLogger.addToLog(this.errorLogId, 'Google Pay 3D Secure challenge started');
+        try {
+            await GooglePayCheckoutButton.googlePay().initiatePayerAction({orderId: orderID});
+        } catch (error) {
+            console.log('initiatePayerActionError', error);
+            angelleyeJsErrorLogger.addToLog(this.errorLogId, 'Google Pay 3D Secure challenge failed: ' + (error && error.message ? error.message : error));
+            throw new Error(localizedMessages.google_pay_payer_action_error);
+        }
+        angelleyeJsErrorLogger.addToLog(this.errorLogId, 'Google Pay 3D Secure challenge completed');
     }
 
     renderButton(containerSelector) {
