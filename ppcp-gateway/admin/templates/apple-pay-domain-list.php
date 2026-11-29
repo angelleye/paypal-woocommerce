@@ -18,7 +18,8 @@ if ($jsonResponse['status']) {
             <a target="_blank" href="<?php echo $domain_validation_file ?>"><?php echo $domain_validation_file ?></a>
         </p>
         <div class="apple-pay-domain-add-form">
-            <form method="post" action="<?php echo add_query_arg(['action' => 'angelleye_register_apple_pay_domain'], admin_url('admin-ajax.php')) ?>" class="angelleye_apple_pay_ajax_form_submit">
+            <form method="post" action="<?php echo esc_url(add_query_arg(['action' => 'angelleye_register_apple_pay_domain'], admin_url('admin-ajax.php'))) ?>" class="angelleye_apple_pay_ajax_form_submit">
+                <?php wp_nonce_field(AngellEYE_PayPal_PPCP_Apple_Pay_Configurations::DOMAIN_NONCE_ACTION, '_wpnonce', false); ?>
                 <label>Domain Name: </label><input type="text" name="apple_pay_domain" value="<?php echo parse_url(get_site_url(), PHP_URL_HOST) ?>">
                 <input type="submit" value="Add Domain" class="wplk-button button-primary submit_btn">
             </form>
@@ -33,7 +34,7 @@ if ($jsonResponse['status']) {
                 <tr>
                     <td><?php echo $domain['domain'] ?></td>
                     <td><a class="angelleye_apple_pay_remove_api_call"
-                           href="<?php echo add_query_arg(['domain' => $domain['domain'], 'action' => 'angelleye_remove_apple_pay_domain'], admin_url('admin-ajax.php')) ?>"><?php echo __('Delete', 'paypal-for-woocommerce'); ?></a>
+                           href="<?php echo esc_url(AngellEYE_PayPal_PPCP_Apple_Pay_Configurations::getDomainActionUrl('angelleye_remove_apple_pay_domain', ['domain' => $domain['domain']])) ?>"><?php echo __('Delete', 'paypal-for-woocommerce'); ?></a>
                     </td>
                 </tr>
             <?php }

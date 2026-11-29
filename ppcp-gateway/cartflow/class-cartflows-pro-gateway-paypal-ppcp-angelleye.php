@@ -103,7 +103,7 @@ class Cartflows_Pro_Gateway_PayPal_PPCP_AngellEYE extends Cartflows_Pro_Paypal_G
         $order_id = isset($_POST['order_id']) ? sanitize_text_field(wp_unslash($_POST['order_id'])) : 0;
         $order_key = isset($_POST['order_key']) ? sanitize_text_field(wp_unslash($_POST['order_key'])) : '';
         $session_key = isset($_COOKIE[CARTFLOWS_SESSION_COOKIE . $flow_id]) ? sanitize_text_field(wp_unslash($_COOKIE[CARTFLOWS_SESSION_COOKIE . $flow_id])) : '';
-        $order = wc_get_order($order_id);
+        $order = $this->angelleye_ppcp_get_verified_offer_order($order_id, $order_key);
         $variation_id = '';
         $input_qty = '';
         $invoice_id = '';
@@ -212,7 +212,8 @@ class Cartflows_Pro_Gateway_PayPal_PPCP_AngellEYE extends Cartflows_Pro_Paypal_G
 
     public function angelleye_ppcp_capture_paypal_order() {
         $order_id = isset($_POST['order_id']) ? sanitize_text_field(wp_unslash($_POST['order_id'])) : 0;
-        $order = wc_get_order($order_id);
+        $order_key = isset($_POST['order_key']) ? sanitize_text_field(wp_unslash($_POST['order_key'])) : '';
+        $order = $this->angelleye_ppcp_get_verified_offer_order($order_id, $order_key);
         $paypal_order_id = $order->get_meta('cartflows_paypal_order_id_' . $order->get_id());
         $environment = ($this->is_sandbox) ? 'sandbox.' : '';
         $capture_args = array(
@@ -231,7 +232,6 @@ class Cartflows_Pro_Gateway_PayPal_PPCP_AngellEYE extends Cartflows_Pro_Paypal_G
                 'message' => $resp_body->get_error_message(),
                 'paypal_order_id' => '',
                 'redirect_url' => '',
-                'response' => $resp_body,
             );
             wcf()->logger->log(
                     "Order Created but not captured. For WC-Order: {$order_id}, Error: " .
@@ -243,7 +243,6 @@ class Cartflows_Pro_Gateway_PayPal_PPCP_AngellEYE extends Cartflows_Pro_Paypal_G
                 'message' => __('PayPal order is not created', 'paypal-for-woocommerce'),
                 'paypal_order_id' => '',
                 'redirect_url' => '',
-                'response' => $resp_body,
             );
             if (isset($resp_body['status']) && 'COMPLETED' === $resp_body['status']) {
                 $txn_id = $resp_body['purchase_units']['0']['payments']['captures']['0']['id'];
@@ -256,11 +255,25 @@ class Cartflows_Pro_Gateway_PayPal_PPCP_AngellEYE extends Cartflows_Pro_Paypal_G
                     'status' => 'success',
                     'message' => __('Order Captured successfully', 'paypal-for-woocommerce'),
                     'paypal_order_id' => $resp_body['id'],
-                    'response' => $resp_body,
                 );
             }
         }
         return wp_send_json($json_response);
+    }
+
+    /**
+     * These AJAX actions are open to guests, so the order is only used when
+     * the caller also has its order key, as on the CartFlows offer page.
+     */
+    private function angelleye_ppcp_get_verified_offer_order($order_id, $order_key) {
+        $order = wc_get_order($order_id);
+        if (!$order || empty($order_key) || !hash_equals($order->get_order_key(), $order_key)) {
+            wp_send_json(array(
+                'status' => false,
+                'message' => __('Invalid order.', 'paypal-for-woocommerce'),
+            ), 403);
+        }
+        return $order;
     }
 
     public function get_purchase_units($order, $offer_product, $args) {

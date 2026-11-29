@@ -45,7 +45,8 @@
                 var ajax_data = {
                     action: 'wcf_capture_paypal_ppcp_angelleye_order',
                     step_id: cartflows_offer.step_id,
-                    order_id: cartflows_offer.order_id
+                    order_id: cartflows_offer.order_id,
+                    order_key: cartflows_offer.order_key
                 };
                 $('body').trigger('wcf-show-loader', 'yes');
                 $.ajax({

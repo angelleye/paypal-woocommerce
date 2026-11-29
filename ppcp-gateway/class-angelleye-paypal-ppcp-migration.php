@@ -363,6 +363,9 @@ class AngellEYE_PayPal_PPCP_Migration {
     }
 
     public function angelleye_ppcp_get_progress_status() {
+        if (!current_user_can('manage_woocommerce') || false === check_ajax_referer('angelleye_ppcp_migration_progress', 'security', false)) {
+            wp_send_json_error(null, 403);
+        }
         try {
             $total_migrated_orders = $this->angelleye_ppcp_total_migrated_profile();
             $pending_migrated_orders = $this->angelleye_ppcp_get_classic_subscription_order_list();
@@ -431,7 +434,7 @@ class AngellEYE_PayPal_PPCP_Migration {
 
     public function angelleye_ppcp_migration_progress_report() {
         wp_enqueue_script('wc-angelleye-ppcp-migration-status', PAYPAL_FOR_WOOCOMMERCE_ASSET_URL . 'ppcp-gateway/js/wc-angelleye-ppcp-migration-status.js', array('jquery'), time(), true);
-        wp_localize_script('wc-angelleye-ppcp-migration-status', 'ppcp_migration_progress', array('ajax_url' => admin_url('admin-ajax.php')));
+        wp_localize_script('wc-angelleye-ppcp-migration-status', 'ppcp_migration_progress', array('ajax_url' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('angelleye_ppcp_migration_progress')));
         ?>
         <div class="paypal_woocommerce_product paypal_woocommerce_product_onboard ppcp_migration_report_parent" style="margin-top:30px;">
             <div class="ce_ixelgen_progress_bar block">

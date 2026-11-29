@@ -9,6 +9,7 @@ $(document).ready(function () {
         
         var data = {
             action: 'angelleye_send_deactivation',
+            nonce: angelleye_ajax_data.nonce,
             reason_details: $("#reason-other-details").val(),
             reason: $("input[name='reason']:checked"). val()
             
