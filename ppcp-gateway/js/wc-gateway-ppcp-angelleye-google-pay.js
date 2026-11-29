@@ -351,9 +351,11 @@ class GooglePayCheckoutButton {
             paymentDataRequest.callbackIntents.push("SHIPPING_ADDRESS");
             paymentDataRequest.shippingAddressRequired = true;
         }
-        if (this.blockHandlers && !this.blockHandlers.useCheckoutAddress) {
-            // The Blocks express button has no checkout form to take the
-            // billing address and phone from.
+        // The Blocks express button and the classic buttons outside the
+        // checkout page have no checkout form to take the billing address
+        // and phone from, so ask the sheet for them.
+        const isAddressFromSheet = this.blockHandlers ? !this.blockHandlers.useCheckoutAddress : !angelleyeOrder.isCheckoutPage();
+        if (isAddressFromSheet) {
             paymentDataRequest.allowedPaymentMethods = paymentDataRequest.allowedPaymentMethods.map((method) => Object.assign({}, method, {
                 parameters: Object.assign({}, method.parameters, {
                     billingAddressRequired: true,
