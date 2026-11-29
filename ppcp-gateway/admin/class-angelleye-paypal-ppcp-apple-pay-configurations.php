@@ -52,6 +52,9 @@ class AngellEYE_PayPal_PPCP_Apple_Pay_Configurations
 
     public function listApplePayDomain($returnRawResponse = false)
     {
+        if (!$returnRawResponse && !current_user_can('manage_woocommerce')) {
+            wp_send_json(['status' => false, 'message' => __('You do not have permission to perform this action.', 'paypal-for-woocommerce')]);
+        }
         $args = [
             'method' => 'GET',
             'timeout' => 60,
@@ -297,6 +300,9 @@ class AngellEYE_PayPal_PPCP_Apple_Pay_Configurations
 
     public function registerApplePayDomain()
     {
+        if (!current_user_can('manage_woocommerce')) {
+            wp_send_json(['status' => false, 'message' => __('You do not have permission to perform this action.', 'paypal-for-woocommerce')]);
+        }
         $domainNameToRegister = $_POST['apple_pay_domain'] ?? parse_url( get_site_url(), PHP_URL_HOST );
 
         try {
@@ -310,6 +316,9 @@ class AngellEYE_PayPal_PPCP_Apple_Pay_Configurations
 
     public function removeApplePayDomain()
     {
+        if (!current_user_can('manage_woocommerce')) {
+            wp_send_json(['status' => false, 'message' => __('You do not have permission to perform this action.', 'paypal-for-woocommerce')]);
+        }
         $domainNameToRemove = $_REQUEST['domain'] ?? parse_url( get_site_url(), PHP_URL_HOST );
         $result = $this->removeDomain($domainNameToRemove);
         wp_send_json($result);
