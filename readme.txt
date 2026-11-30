@@ -132,6 +132,7 @@ Automatic updates should work great for you.  As always, though, we recommend ba
 * Fix - The Google Pay buttons on the product, cart and mini cart pages now ask for the customer's phone number and save it to the order. ([2279](https://github.com/angelleye/paypal-woocommerce/pull/2279))
 * Fix - The Pay Later message shortcode now displays when it is the first Pay Later message on the page. ([2274](https://github.com/angelleye/paypal-woocommerce/pull/2274))
 * Fix - Fixed the Partially Paid order customer email failing to send when its email type is set to Plain text. ([2283](https://github.com/angelleye/paypal-woocommerce/pull/2283))
+* Tweak - Improved how the PayPal account status is refreshed. The last known status is now kept when PayPal is temporarily unavailable and is refreshed in the background, so Apple Pay, Google Pay and saved payment methods no longer appear disabled or show upgrade notices after a failed status check. ([2285](https://github.com/angelleye/paypal-woocommerce/pull/2285))
 * Tweak - Hardened security, refined internal actions and improved the onboarding flow. Thanks to Peter Wilfahrt (https://pw.is) for responsibly disclosing an issue.
 
 = 4.6.18 - 11.13.2026 =
