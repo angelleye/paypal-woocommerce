@@ -155,7 +155,7 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
 
         if ($gateway_being_disabled || $oldSandboxMode !== $newSandboxMode) {
             delete_option('ae_apple_pay_domain_reg_retries');
-            delete_transient('ae_seller_onboarding_status');
+            AngellEYE_PayPal_PPCP_Seller_Onboarding::angelleye_ppcp_clear_merchant_status();
             angelleye_ppcp_clear_apple_pay_domain_cache();
         }
 
@@ -986,7 +986,7 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
                                 ?>
                                 <img src="<?php echo PAYPAL_FOR_WOOCOMMERCE_ASSET_URL . 'assets/images/' . ($is_domain_added ? 'ppcp_check_mark_status.png' : 'ppcp_info_icon.png'); ?>" width="25" height="25" style="display: inline-block;margin: 0 5px -10px 10px;">
                                 <b><?php echo __(($is_domain_added ? 'Apple Pay is connected!' : 'Register your domain to activate Apple Pay.'), 'paypal-for-woocommerce'); ?></b>
-                            <?php } else if ($is_ppcp_connected && !$is_apple_pay_approved && !$need_to_display_apple_pay_button) {
+                            <?php } else if ($is_ppcp_connected && !$is_apple_pay_approved && !$need_to_display_apple_pay_button && empty($data['is_merchant_status_unavailable'])) {
                                 ?>
                                 <br><br><b style="color:red"><?php echo __('Apple Pay is currently available in the following countries: AU, AT, BE, BG, CA, CY, CZ, DK, EE, FI, FR, DE, GR, HU, IE, IT, LV, LI, LT, LU, MT, NL, NO, PL, PT, RO, SK, SI, ES, SE, US, GB. PayPal is working to expand this availability to additional countries as quickly as possible.', 'paypal-for-woocommerce'); ?></b>
                                 <?php
@@ -1079,7 +1079,7 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
                                 ?>
                                 <img src="<?php echo PAYPAL_FOR_WOOCOMMERCE_ASSET_URL . 'assets/images/ppcp_check_mark_status.png'; ?>" width="25" height="25" style="display: inline-block;margin: 0 5px -10px 10px;">
                                 <b><?php echo __('Google Pay is connected!', 'paypal-for-woocommerce'); ?></b>
-                            <?php } else if ($is_ppcp_connected && !$is_google_pay_approved && !$need_to_display_google_pay_button) {
+                            <?php } else if ($is_ppcp_connected && !$is_google_pay_approved && !$need_to_display_google_pay_button && empty($data['is_merchant_status_unavailable'])) {
                                 ?>
                                 <br><br><b style="color:red"><?php echo __('Google Pay is currently available in the following countries: AU, AT, BE, BG, CA, CY, CZ, DK, EE, FI, FR, DE, GR, HU, IE, IT, LV, LI, LT, LU, MT, NL, NO, PL, PT, RO, SK, SI, ES, SE, US, GB. PayPal is working to expand this availability to additional countries as quickly as possible.', 'paypal-for-woocommerce'); ?></b>
                                 <?php
@@ -1171,6 +1171,10 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
     }
 
     public function validate_checkbox_enable_paypal_apple_pay_field($key, $value) {
+        // The checkbox is disabled, so not posted, while the PayPal account status is unknown: keep the saved value.
+        if (is_null($value) && !empty($this->get_form_fields()[$key]['is_merchant_status_unavailable'])) {
+            return $this->get_option($key, 'no');
+        }
         return ! is_null( $value ) ? 'yes' : 'no';
     }
 
@@ -1283,6 +1287,10 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
     }
 
     public function validate_checkbox_enable_paypal_google_pay_field($key, $value) {
+        // The checkbox is disabled, so not posted, while the PayPal account status is unknown: keep the saved value.
+        if (is_null($value) && !empty($this->get_form_fields()[$key]['is_merchant_status_unavailable'])) {
+            return $this->get_option($key, 'no');
+        }
         return ! is_null( $value ) ? 'yes' : 'no';
     }
 
