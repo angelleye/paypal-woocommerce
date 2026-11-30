@@ -4,7 +4,7 @@ Donate link: https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_i
 Tags: woocommerce, paypal, express checkout, payments pro, angelleye, payflow, dodirectpayment, apple pay, google play, braintree, payments advanced, rest, credit cards, credit card payments, payments, payment
 Requires at least: 5.8
 Tested up to: 7.1
-Stable tag: 4.6.18
+Stable tag: 4.6.19
 License: GPLv3
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -126,6 +126,13 @@ Automatic updates should work great for you.  As always, though, we recommend ba
 * If you are unsure, you may need to [contact PayPal](https://www.paypal.com/us/webapps/helpcenter/helphub/home/) and request the information.  Just let them know you need to enable a Payments Pro plugin on your website, but you're unsure whether you should use Website Payments Pro 3.0(DoDirectPayment) or Payments Pro 2.0 (PayFlow).  They can confirm which one you need to use.
 
 == Changelog ==
+
+= 4.6.19 - 11.30.2026 =
+* Fix - Google Pay now supports 3D Secure. When the card issuer requires verification, the Google Pay sheet closes and the bank's 3D Secure check opens on the page, instead of the payment timing out or the page loading indefinitely. Failed or cancelled checks now show an error. ([2277](https://github.com/angelleye/paypal-woocommerce/pull/2277))
+* Fix - The Google Pay buttons on the product, cart and mini cart pages now ask for the customer's phone number and save it to the order. ([2279](https://github.com/angelleye/paypal-woocommerce/pull/2279))
+* Fix - The Pay Later message shortcode now displays when it is the first Pay Later message on the page. ([2274](https://github.com/angelleye/paypal-woocommerce/pull/2274))
+* Fix - Fixed the Partially Paid order customer email failing to send when its email type is set to Plain text. ([2283](https://github.com/angelleye/paypal-woocommerce/pull/2283))
+* Tweak - Hardened security, refined internal actions and improved the onboarding flow. Thanks to Peter Wilfahrt (https://pw.is) for responsibly disclosing an issue.
 
 = 4.6.18 - 11.13.2026 =
 * Fix - Fixed Apple Pay / Google Pay capture failing with "_paypal_reference_id is missing" and creating duplicate orders when the session was lost. ([2270](https://github.com/angelleye/paypal-woocommerce/pull/2270))
