@@ -1213,13 +1213,13 @@ if (!function_exists('angelleye_ppcp_is_vault_capability_available')) {
      *
      * Layered caching, cheapest-first:
      *   1. Per-request static cache — repeated calls in one request cost nothing.
-     *   2. `ae_seller_onboarding_status` transient (1-day TTL) — shared across
-     *      requests; populated by admin settings / here on first miss.
-     *   3. PayPal Partner API — called only when the transient is missing or
-     *      expired, and the result re-primes the transient for the next day.
+     *   2. The last good merchant status stored by
+     *      AngellEYE_PayPal_PPCP_Seller_Onboarding, refreshed daily in the
+     *      background and by the PPCP settings pages. A failed PayPal call
+     *      never replaces it.
+     *   3. PayPal Partner API — called only when no status has been stored yet.
      *
-     * This keeps frontend page loads free of API calls in steady state while
-     * still recovering automatically after the cache expires.
+     * This keeps frontend page loads free of API calls once a status is stored.
      */
     function angelleye_ppcp_is_vault_capability_available() {
         static $cached = null;

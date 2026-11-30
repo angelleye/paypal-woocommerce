@@ -531,6 +531,10 @@ if (!class_exists('AngellEYE_Gateway_Paypal')) {
         }
 
         public function deactivate_paypal_for_woocommerce() {
+            // Daily PayPal merchant status refresh (AngellEYE_PayPal_PPCP_Seller_Onboarding::MERCHANT_STATUS_REFRESH_HOOK).
+            if (function_exists('as_unschedule_all_actions')) {
+                as_unschedule_all_actions('angelleye_ppcp_refresh_merchant_status', array(), 'paypal-for-woocommerce');
+            }
             $is_submited_feedback = get_option('angelleye_paypal_woocommerce_submited_feedback', 'no');
             if ($is_submited_feedback == 'no') {
                 $log_url = site_url();

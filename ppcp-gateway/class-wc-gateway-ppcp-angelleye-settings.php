@@ -352,6 +352,9 @@ if (!class_exists('WC_Gateway_PPCP_AngellEYE_Settings')) {
             $this->is_apple_pay_enable = false;
             $this->is_google_pay_enable = false;
             $this->is_ppcp_connected = !empty($this->merchant_id);
+            // Connected, on the PPCP settings page, but PayPal could not be reached and no status is stored.
+            $is_merchant_status_unavailable = $this->is_ppcp_connected && isset($_GET['section']) && 'angelleye_ppcp' === $_GET['section'] && $available_endpoints === false;
+            $merchant_status_unavailable_text = __('We couldn\'t reach PayPal to check your account features. Refresh the page to try again.', 'paypal-for-woocommerce');
             $region = wc_get_base_location();
             $default_country = $region['country'];
 
@@ -376,7 +379,7 @@ if (!class_exists('WC_Gateway_PPCP_AngellEYE_Settings')) {
                 $vaulting_advanced_text = __('The Vault / Subscriptions feature is enabled on your PayPal account.  You need to enable Tokenized Payments here in order this to be available on your site.', 'paypal-for-woocommerce');
             }
             if ($available_endpoints === false) {
-                $applePayText = __('Allow buyers to pay using Apple Pay.', 'paypal-for-woocommerce');
+                $applePayText = $is_merchant_status_unavailable ? $merchant_status_unavailable_text : __('Allow buyers to pay using Apple Pay.', 'paypal-for-woocommerce');
                 $this->need_to_display_apple_pay_button = false;
                 $this->is_apple_pay_enable = false;
             } elseif (!isset($available_endpoints['apple_pay'])) {
@@ -391,7 +394,7 @@ if (!class_exists('WC_Gateway_PPCP_AngellEYE_Settings')) {
             $apple_pay_custom_attributes = $this->is_apple_pay_approved ? [] : array('disabled' => 'disabled');
 
             if ($available_endpoints === false) {
-                $googlePayText = __('Allow buyers to pay using Google Pay.', 'paypal-for-woocommerce');
+                $googlePayText = $is_merchant_status_unavailable ? $merchant_status_unavailable_text : __('Allow buyers to pay using Google Pay.', 'paypal-for-woocommerce');
                 $this->need_to_display_google_pay_button = false;
                 $this->is_google_pay_enable = false;
             } elseif (!isset($available_endpoints['google_pay'])) {
@@ -2055,7 +2058,8 @@ if (!class_exists('WC_Gateway_PPCP_AngellEYE_Settings')) {
                     'is_apple_pay_enable' => $this->is_apple_pay_enable,
                     'is_apple_pay_approved' => $this->is_apple_pay_approved,
                     'custom_attributes' => $apple_pay_custom_attributes,
-                    'is_ppcp_connected' => $this->is_ppcp_connected
+                    'is_ppcp_connected' => $this->is_ppcp_connected,
+                    'is_merchant_status_unavailable' => $is_merchant_status_unavailable
                 ),
                 'apple_pay_payments_title' => array(
                     'title' => __('Apple Pay Title', 'paypal-for-woocommerce'),
@@ -2102,7 +2106,8 @@ if (!class_exists('WC_Gateway_PPCP_AngellEYE_Settings')) {
                     'is_google_pay_enable' => $this->is_google_pay_enable,
                     'is_google_pay_approved' => $this->is_google_pay_approved,
                     'custom_attributes' => $google_pay_custom_attributes,
-                    'is_ppcp_connected' => $this->is_ppcp_connected
+                    'is_ppcp_connected' => $this->is_ppcp_connected,
+                    'is_merchant_status_unavailable' => $is_merchant_status_unavailable
                 ),
                 'google_pay_payments_title' => array(
                     'title' => __('Google Pay Title', 'paypal-for-woocommerce'),

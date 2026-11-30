@@ -9,6 +9,16 @@ class AngellEYE_PayPal_PPCP_Seller_Onboarding {
     const MULTI_ACCOUNT_ONBOARD_TOKEN_TTL = 30 * DAY_IN_SECONDS;
     private $multi_account_onboard_tokens = array();
 
+    // Last good PayPal merchant status per merchant ID. A failed call never replaces it.
+    const MERCHANT_STATUS_OPTION = 'angelleye_ppcp_merchant_status';
+    const LEGACY_MERCHANT_STATUS_TRANSIENT = 'ae_seller_onboarding_status';
+    // After a failed call, wait this long before trying again outside a forced refresh.
+    const MERCHANT_STATUS_RETRY_TRANSIENT = 'angelleye_ppcp_merchant_status_retry_';
+    const MERCHANT_STATUS_RETRY_DELAY = 5 * MINUTE_IN_SECONDS;
+    // The PPCP settings pages refresh the status when it is older than this.
+    const MERCHANT_STATUS_SETTINGS_MAX_AGE = HOUR_IN_SECONDS;
+    const MERCHANT_STATUS_REFRESH_HOOK = 'angelleye_ppcp_refresh_merchant_status';
+
     public $dcc_applies;
     public $ppcp_host;
     public $testmode;
@@ -52,6 +62,10 @@ class AngellEYE_PayPal_PPCP_Seller_Onboarding {
                 add_action('woocommerce_api_' . strtolower('AngellEYE_PayPal_PPCP_Seller_Onboarding'), array($this, 'angelleye_ppcp_listen_for_merchant_id_multi_account'));
             }
             add_action('wp_ajax_angelleye_ppcp_onboard_email_sendy_subscription', array($this, 'angelleye_ppcp_onboard_email_sendy_subscription'));
+            if (!has_action(self::MERCHANT_STATUS_REFRESH_HOOK)) {
+                add_action(self::MERCHANT_STATUS_REFRESH_HOOK, array($this, 'angelleye_ppcp_scheduled_merchant_status_refresh'));
+                add_action('admin_init', array($this, 'angelleye_ppcp_schedule_merchant_status_refresh'));
+            }
             $this->ppcp_paypal_country = $this->dcc_applies->country();
         } catch (Exception $ex) {
             $this->api_log->log("The exception was created on line: " . $ex->getFile() . ' ' . $ex->getLine(), 'error');
@@ -390,8 +404,8 @@ class AngellEYE_PayPal_PPCP_Seller_Onboarding {
                 $merchant_email = '';
             }
 
-            // Delete the transient so that system fetches the latest status after connecting the account
-            delete_transient('ae_seller_onboarding_status');
+            // Keep the last status, but fetch the latest one on the next settings page load
+            self::angelleye_ppcp_mark_merchant_status_stale();
             delete_option('ae_ppcp_account_reconnect_notice');
 
             $move_to_location = 'tokenization_subscriptions';
@@ -676,45 +690,183 @@ class AngellEYE_PayPal_PPCP_Seller_Onboarding {
         return $this->result;
     }
 
-    public function angelleye_track_seller_onboarding_status_from_cache($merchant_id, $force_refresh = false) {
-        $seller_onboarding_status_transient = false;
+    /**
+     * Returns the PayPal merchant status (merchant-integrations) for $merchant_id.
+     *
+     * The last good status is kept per merchant ID and is never replaced or
+     * removed by a failed call. PayPal is called only when:
+     *   - $force_refresh is true (returning from onboarding, the daily scheduled run),
+     *   - $max_age is given and the stored status is older than that (PPCP settings pages),
+     *   - there is no stored status yet.
+     * After a failed call, PayPal is not called again for a few minutes, except by a
+     * forced refresh or a settings page that has no stored status to show.
+     *
+     * @param string   $merchant_id   PayPal merchant ID.
+     * @param bool     $force_refresh Always call PayPal.
+     * @param int|null $max_age       Refresh when the stored status is older than this many seconds.
+     *                                Null means use the stored status whatever its age.
+     * @return array The last good status, or an empty array when none is known.
+     */
+    public function angelleye_track_seller_onboarding_status_from_cache($merchant_id, $force_refresh = false, $max_age = null) {
+        if (empty($merchant_id)) {
+            return [];
+        }
+        $stored = $this->angelleye_ppcp_get_stored_merchant_status($merchant_id);
         if (!$force_refresh) {
-            $seller_onboarding_status_transient = get_transient('ae_seller_onboarding_status');
-        }
-        if (!$seller_onboarding_status_transient) {
-            $this->is_sandbox = 'yes' === $this->setting_obj->get('testmode', 'no');
-            $this->host = ($this->is_sandbox) ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com';
-            if ($this->is_sandbox) {
-                $partner_merchant_id = $this->sandbox_partner_merchant_id;
-            } else {
-                $partner_merchant_id = $this->partner_merchant_id;
+            $is_fresh = $stored && (null === $max_age || (time() - (int) $stored['fetched_at']) < $max_age);
+            if ($is_fresh || ($stored && $this->angelleye_ppcp_is_merchant_status_retry_blocked($merchant_id))) {
+                $this->result = $stored['status'];
+                return $this->result;
             }
-            try {
-                $this->api_request = new AngellEYE_PayPal_PPCP_Request();
-                $url = trailingslashit($this->host) .
-                    'v1/customer/partners/' . $partner_merchant_id .
-                    '/merchant-integrations/' . $merchant_id;
-                $args = array(
-                    'method' => 'GET',
-                    'headers' => array(
-                        'Authorization' => '',
-                        'Content-Type' => 'application/json',
-                    ),
-                );
-                $this->result = $this->api_request->request($url, $args, 'seller_onboarding_status');
-                $seller_onboarding_status_transient = $this->result;
-            } catch (Exception $ex) {
-                $this->api_log->log("The exception was created on line: " . $ex->getFile() . ' ' . $ex->getLine(), 'error');
-                $this->api_log->log($ex->getMessage(), 'error');
-                $seller_onboarding_status_transient = [];
+            // With nothing stored, the settings pages ($max_age given) may retry at once ("Refresh to try again").
+            if (!$stored && null === $max_age && $this->angelleye_ppcp_is_merchant_status_retry_blocked($merchant_id)) {
+                $this->result = [];
+                return $this->result;
             }
         }
-        set_transient('ae_seller_onboarding_status', $seller_onboarding_status_transient, DAY_IN_SECONDS);
-        return $seller_onboarding_status_transient;
+        $status = $this->angelleye_ppcp_fetch_merchant_status($merchant_id);
+        if ($this->angelleye_ppcp_is_valid_merchant_status($status)) {
+            $this->angelleye_ppcp_store_merchant_status($merchant_id, $status);
+            delete_transient(self::MERCHANT_STATUS_RETRY_TRANSIENT . $merchant_id);
+            $this->result = $status;
+            return $this->result;
+        }
+        $this->api_log->log('Unable to retrieve the PayPal merchant status, keeping the last known status.', 'error');
+        set_transient(self::MERCHANT_STATUS_RETRY_TRANSIENT . $merchant_id, time(), self::MERCHANT_STATUS_RETRY_DELAY);
+        $this->result = $stored ? $stored['status'] : [];
+        return $this->result;
     }
 
     public function angelleye_track_seller_onboarding_status($merchant_id) {
         return $this->angelleye_track_seller_onboarding_status_from_cache($merchant_id, true);
+    }
+
+    private function angelleye_ppcp_fetch_merchant_status($merchant_id) {
+        $this->is_sandbox = 'yes' === $this->setting_obj->get('testmode', 'no');
+        $this->host = ($this->is_sandbox) ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com';
+        if ($this->is_sandbox) {
+            $partner_merchant_id = $this->sandbox_partner_merchant_id;
+        } else {
+            $partner_merchant_id = $this->partner_merchant_id;
+        }
+        try {
+            $this->api_request = new AngellEYE_PayPal_PPCP_Request();
+            $url = trailingslashit($this->host) .
+                'v1/customer/partners/' . $partner_merchant_id .
+                '/merchant-integrations/' . $merchant_id;
+            $args = array(
+                'method' => 'GET',
+                'headers' => array(
+                    'Authorization' => '',
+                    'Content-Type' => 'application/json',
+                ),
+            );
+            return $this->api_request->request($url, $args, 'seller_onboarding_status');
+        } catch (Exception $ex) {
+            $this->api_log->log("The exception was created on line: " . $ex->getFile() . ' ' . $ex->getLine(), 'error');
+            $this->api_log->log($ex->getMessage(), 'error');
+            return [];
+        }
+    }
+
+    /**
+     * A usable status names the merchant and lists its products. Error
+     * responses (5xx, auth errors, timeouts) do not.
+     */
+    public function angelleye_ppcp_is_valid_merchant_status($status) {
+        return is_array($status) && !empty($status['merchant_id']) && isset($status['products']) && is_array($status['products']);
+    }
+
+    private function angelleye_ppcp_is_merchant_status_retry_blocked($merchant_id) {
+        return false !== get_transient(self::MERCHANT_STATUS_RETRY_TRANSIENT . $merchant_id);
+    }
+
+    /**
+     * @return array|null ['status' => array, 'fetched_at' => int] or null.
+     */
+    public function angelleye_ppcp_get_stored_merchant_status($merchant_id) {
+        $all = get_option(self::MERCHANT_STATUS_OPTION, array());
+        if (is_array($all) && isset($all[$merchant_id]['status']) && $this->angelleye_ppcp_is_valid_merchant_status($all[$merchant_id]['status'])) {
+            return $all[$merchant_id];
+        }
+        // Carry over the status cached by earlier versions, so an upgrade does not start empty.
+        $legacy = get_transient(self::LEGACY_MERCHANT_STATUS_TRANSIENT);
+        if ($this->angelleye_ppcp_is_valid_merchant_status($legacy) && $legacy['merchant_id'] === $merchant_id) {
+            delete_transient(self::LEGACY_MERCHANT_STATUS_TRANSIENT);
+            // Unknown age: keep it for readers, but let the settings page refresh it.
+            return $this->angelleye_ppcp_store_merchant_status($merchant_id, $legacy, 0);
+        }
+        return null;
+    }
+
+    private function angelleye_ppcp_store_merchant_status($merchant_id, $status, $fetched_at = null) {
+        $all = get_option(self::MERCHANT_STATUS_OPTION, array());
+        if (!is_array($all)) {
+            $all = array();
+        }
+        // Keep only the configured sandbox and live merchants.
+        $keep = array_filter(array($merchant_id, $this->setting_obj->get('sandbox_merchant_id', ''), $this->setting_obj->get('live_merchant_id', '')));
+        $all = array_intersect_key($all, array_flip($keep));
+        $all[$merchant_id] = array(
+            'status' => $status,
+            'fetched_at' => null === $fetched_at ? time() : (int) $fetched_at,
+        );
+        update_option(self::MERCHANT_STATUS_OPTION, $all, true);
+        return $all[$merchant_id];
+    }
+
+    /**
+     * Keeps the stored status but makes the next settings page load refresh it,
+     * e.g. after the merchant returns from PayPal onboarding.
+     */
+    public static function angelleye_ppcp_mark_merchant_status_stale() {
+        $all = get_option(self::MERCHANT_STATUS_OPTION, array());
+        if (is_array($all) && !empty($all)) {
+            foreach ($all as $merchant_id => $record) {
+                $all[$merchant_id]['fetched_at'] = 0;
+                delete_transient(self::MERCHANT_STATUS_RETRY_TRANSIENT . $merchant_id);
+            }
+            update_option(self::MERCHANT_STATUS_OPTION, $all, true);
+        }
+        delete_transient(self::LEGACY_MERCHANT_STATUS_TRANSIENT);
+    }
+
+    /**
+     * Removes the stored status. Only for disconnect or a sandbox/live switch.
+     */
+    public static function angelleye_ppcp_clear_merchant_status() {
+        $all = get_option(self::MERCHANT_STATUS_OPTION, array());
+        if (is_array($all)) {
+            foreach (array_keys($all) as $merchant_id) {
+                delete_transient(self::MERCHANT_STATUS_RETRY_TRANSIENT . $merchant_id);
+            }
+        }
+        delete_option(self::MERCHANT_STATUS_OPTION);
+        delete_transient(self::LEGACY_MERCHANT_STATUS_TRANSIENT);
+    }
+
+    public function angelleye_ppcp_get_connected_merchant_id() {
+        $is_sandbox = 'yes' === $this->setting_obj->get('testmode', 'no');
+        return $this->setting_obj->get($is_sandbox ? 'sandbox_merchant_id' : 'live_merchant_id', '');
+    }
+
+    public function angelleye_ppcp_schedule_merchant_status_refresh() {
+        if (wp_doing_ajax() || !function_exists('as_has_scheduled_action') || !function_exists('as_schedule_recurring_action')) {
+            return;
+        }
+        if (empty($this->angelleye_ppcp_get_connected_merchant_id())) {
+            return;
+        }
+        if (!as_has_scheduled_action(self::MERCHANT_STATUS_REFRESH_HOOK, array(), 'paypal-for-woocommerce')) {
+            as_schedule_recurring_action(time() + DAY_IN_SECONDS, DAY_IN_SECONDS, self::MERCHANT_STATUS_REFRESH_HOOK, array(), 'paypal-for-woocommerce');
+        }
+    }
+
+    public function angelleye_ppcp_scheduled_merchant_status_refresh() {
+        $merchant_id = $this->angelleye_ppcp_get_connected_merchant_id();
+        if (!empty($merchant_id)) {
+            $this->angelleye_track_seller_onboarding_status_from_cache($merchant_id, true);
+        }
     }
 
     /**

@@ -313,7 +313,10 @@ class AngellEYE_PayPal_PPCP_Request {
                 include_once PAYPAL_FOR_WOOCOMMERCE_PLUGIN_DIR . '/ppcp-gateway/class-angelleye-paypal-ppcp-seller-onboarding.php';
             }
             $seller_onboarding = AngellEYE_PayPal_PPCP_Seller_Onboarding::instance();
-            $result = $seller_onboarding->angelleye_track_seller_onboarding_status($this->merchant_id);
+            $result = $seller_onboarding->angelleye_track_seller_onboarding_status_from_cache($this->merchant_id);
+            if (!$seller_onboarding->angelleye_ppcp_is_valid_merchant_status($result)) {
+                return false;
+            }
             if ($seller_onboarding->angelleye_ppcp_is_fee_enable($result)) {
                 set_transient(AE_FEE, 'yes', 12 * HOUR_IN_SECONDS);
                 return true;
@@ -338,7 +341,7 @@ class AngellEYE_PayPal_PPCP_Request {
             include_once PAYPAL_FOR_WOOCOMMERCE_PLUGIN_DIR . '/ppcp-gateway/class-angelleye-paypal-ppcp-seller-onboarding.php';
         }
         $seller_onboarding = AngellEYE_PayPal_PPCP_Seller_Onboarding::instance();
-        $result = $seller_onboarding->angelleye_track_seller_onboarding_status($merchant_id);
+        $result = $seller_onboarding->angelleye_track_seller_onboarding_status_from_cache($merchant_id, false, AngellEYE_PayPal_PPCP_Seller_Onboarding::MERCHANT_STATUS_SETTINGS_MAX_AGE);
         if (!isset($result['products'])) {
             self::$capabilitiesToCheck = false;
             return false;

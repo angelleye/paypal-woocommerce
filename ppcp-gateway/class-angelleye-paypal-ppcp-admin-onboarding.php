@@ -131,7 +131,7 @@ class AngellEYE_PayPal_PPCP_Admin_Onboarding {
             if ($this->is_sandbox_third_party_used === 'no' && $this->is_sandbox_first_party_used === 'no') {
                 $this->on_board_status = 'NOT_CONNECTED';
             } elseif ($this->is_sandbox_third_party_used === 'yes') {
-                $this->result = $this->seller_onboarding->angelleye_track_seller_onboarding_status($this->sandbox_merchant_id);
+                $this->result = $this->seller_onboarding->angelleye_track_seller_onboarding_status_from_cache($this->sandbox_merchant_id, false, AngellEYE_PayPal_PPCP_Seller_Onboarding::MERCHANT_STATUS_SETTINGS_MAX_AGE);
                 if (isset($this->result['country'])) {
                     $this->ppcp_paypal_country = $this->result['country'];
                 }
@@ -174,7 +174,7 @@ class AngellEYE_PayPal_PPCP_Admin_Onboarding {
             if ($this->is_live_third_party_used === 'no' && $this->is_live_first_party_used === 'no') {
                 $this->on_board_status = 'NOT_CONNECTED';
             } elseif ($this->is_live_third_party_used === 'yes') {
-                $this->result = $this->seller_onboarding->angelleye_track_seller_onboarding_status($this->live_merchant_id);
+                $this->result = $this->seller_onboarding->angelleye_track_seller_onboarding_status_from_cache($this->live_merchant_id, false, AngellEYE_PayPal_PPCP_Seller_Onboarding::MERCHANT_STATUS_SETTINGS_MAX_AGE);
                 if (isset($this->result['country'])) {
                     $this->ppcp_paypal_country = $this->result['country'];
                 }
