@@ -231,30 +231,24 @@ class WC_Gateway_CC_AngellEYE extends WC_Payment_Gateway_CC {
                         'redirect' => wc_get_cart_url()
                     );
                 }
-            } elseif ($this->checkout_disable_smart_button === true) {
-                $result = $this->payment_request->angelleye_ppcp_order_capture_request($woo_order_id);
-                if (ob_get_length()) {
-                    ob_end_clean();
-                }
-                if (!is_array($result)) {
-                    return array(
-                        'result'   => 'failure',
-                        'redirect' => wc_get_checkout_url(),
-                    );
-                }
-                return $result;
             } else {
-                $result = $this->payment_request->angelleye_ppcp_order_capture_request($woo_order_id);
+                // Neither the request nor the session carries a PayPal order, so the
+                // card fields never created one. The card can only be charged through
+                // the PayPal order the card fields create, so there is nothing to
+                // capture: fail here instead of sending /v2/checkout/orders//capture.
+                // (These branches used to call angelleye_ppcp_order_capture_request(),
+                // which could only ever fail, after a PATCH to a stale PayPal order.)
+                if (isset($this->payment_request->api_log)) {
+                    $this->payment_request->api_log->log(sprintf('Card payment for order #%s was not sent: no PayPal order ID in the request or the session.', $woo_order_id), 'error');
+                }
                 if (ob_get_length()) {
                     ob_end_clean();
                 }
-                if (!is_array($result)) {
-                    return array(
-                        'result'   => 'failure',
-                        'redirect' => wc_get_checkout_url(),
-                    );
-                }
-                return $result;
+                wc_add_notice(__('Your card details could not be submitted. Please try again.', 'paypal-for-woocommerce'), 'error');
+                return array(
+                    'result'   => 'failure',
+                    'redirect' => wc_get_checkout_url(),
+                );
             }
         } catch (Exception $ex) {
             if (isset($this->payment_request->api_log)) {

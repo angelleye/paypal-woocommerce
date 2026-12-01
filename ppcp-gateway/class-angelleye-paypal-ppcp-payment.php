@@ -1383,16 +1383,51 @@ class AngellEYE_PayPal_PPCP_Payment {
         $order->save();
     }
 
+    /**
+     * The PayPal order to update and capture / authorize for a WooCommerce order:
+     * the one in the session, or the one saved on the order when the session lost
+     * it (the same fallback angelleye_ppcp_update_order() has always used).
+     *
+     * Resolving it once and passing the same ID to the update and to the capture
+     * keeps the two calls on one PayPal order.
+     *
+     * @param WC_Order $order
+     * @param string   $action 'capture' or 'authorize', for the log.
+     * @return string The PayPal order ID, or '' when there is none.
+     */
+    private function angelleye_ppcp_resolve_paypal_order_id($order, $action) {
+        $paypal_order_id = (string) AngellEye_Session_Manager::get('paypal_order_id', '');
+        if ('' !== $paypal_order_id) {
+            return $paypal_order_id;
+        }
+        $order_id = $order ? $order->get_id() : 0;
+        $paypal_order_id = $order ? (string) angelleye_ppcp_get_post_meta($order, '_paypal_order_id') : '';
+        if ('' !== $paypal_order_id) {
+            $this->api_log->log(sprintf('%1$s: PayPal order ID was missing from the session, using %2$s saved on order #%3$s.', ucfirst($action), $paypal_order_id, $order_id));
+            return $paypal_order_id;
+        }
+        // Never send /v2/checkout/orders//capture (or //authorize): with no PayPal
+        // order there is nothing the buyer approved, so stop before calling PayPal.
+        $this->api_log->log(sprintf('%1$s was not sent for order #%2$s: no PayPal order ID in the session or on the order.', ucfirst($action), $order_id), 'error');
+        if (function_exists('wc_add_notice')) {
+            wc_add_notice(__('We could not find the PayPal payment for this order. Please try again.', 'paypal-for-woocommerce'), 'error');
+        }
+        return '';
+    }
+
 	public function angelleye_ppcp_order_capture_request($woo_order_id, $need_to_update_order = true) {
         try {
             $order = wc_get_order($woo_order_id);
+            $paypal_order_id = $this->angelleye_ppcp_resolve_paypal_order_id($order, 'capture');
+            if ('' === $paypal_order_id) {
+                return false;
+            }
             if ($need_to_update_order) {
-                $bool = $this->angelleye_ppcp_update_order($order);
+                $bool = $this->angelleye_ppcp_update_order($order, $paypal_order_id);
                 if($bool === false) {
                     return false;
                 }
             }
-            $paypal_order_id = AngellEye_Session_Manager::get('paypal_order_id', false);
             $args = array(
                 'method' => 'POST',
                 'timeout' => 60,
@@ -1743,13 +1778,21 @@ class AngellEYE_PayPal_PPCP_Payment {
         return '';
     }
 
-	public function angelleye_ppcp_update_order($order) {
+	/**
+     * @param WC_Order $order
+     * @param string   $paypal_order_id Optional. The PayPal order to update; the
+     *                                  capture / authorize callers pass the ID they
+     *                                  will use next, so both calls hit the same order.
+     */
+	public function angelleye_ppcp_update_order($order, $paypal_order_id = '') {
         try {
             $decimals = $this->angelleye_ppcp_get_number_of_decimal_digits();
             $patch_request = array();
             $reference_id = AngellEye_Session_Manager::get('reference_id');
             $order_id = $order->get_id();
-            $paypal_order_id = AngellEye_Session_Manager::get('paypal_order_id');
+            if (empty($paypal_order_id)) {
+                $paypal_order_id = AngellEye_Session_Manager::get('paypal_order_id');
+            }
             if (empty($paypal_order_id)) {
                 $paypal_order_id = angelleye_ppcp_get_post_meta($order_id, '_paypal_order_id');
                 if (empty($paypal_order_id)) {
@@ -2121,11 +2164,14 @@ class AngellEYE_PayPal_PPCP_Payment {
         try {
             $this->paymentaction = apply_filters('angelleye_ppcp_paymentaction', $this->paymentaction, $woo_order_id);
             $order = wc_get_order($woo_order_id);
-            $bool = $this->angelleye_ppcp_update_order($order);
+            $paypal_order_id = $this->angelleye_ppcp_resolve_paypal_order_id($order, 'authorize');
+            if ('' === $paypal_order_id) {
+                return false;
+            }
+            $bool = $this->angelleye_ppcp_update_order($order, $paypal_order_id);
             if($bool === false) {
                 return false;
             }
-            $paypal_order_id = AngellEye_Session_Manager::get('paypal_order_id');
             $args = array(
                 'method' => 'POST',
                 'timeout' => 60,
