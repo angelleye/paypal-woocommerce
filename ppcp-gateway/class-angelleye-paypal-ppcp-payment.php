@@ -1934,6 +1934,22 @@ class AngellEYE_PayPal_PPCP_Payment {
                 wc_add_notice(__('Your order total has changed since Apple Pay was opened. Please review the total and confirm your payment again.', 'paypal-for-woocommerce'), 'error');
                 return false;
             }
+            // A successful PATCH is a 204 with an empty body, so $patch_response is
+            // ''. Anything carrying a 'name' (PayPal errors, CONNECTION_ERROR) or a
+            // 'message' (middleware rejections such as "Invalid request data") means
+            // the PayPal order was not updated to this WooCommerce order. Capturing
+            // it anyway could take the wrong amount or payee split, so stop here.
+            if (is_array($patch_response) && (!empty($patch_response['name']) || !empty($patch_response['message']))) {
+                $readable_message = $this->angelleye_ppcp_get_readable_message($patch_response, array(
+                    'request' => 'update_order',
+                    'order_id' => $order_id,
+                ));
+                $debug_id = !empty($patch_response['debug_id']) ? $patch_response['debug_id'] : '';
+                $this->api_log->log(sprintf('Update Order failed for order #%1$s (PayPal order %2$s%3$s), so it was not captured: %4$s', $order_id, $paypal_order_id, $debug_id ? ', debug ID ' . $debug_id : '', trim($readable_message)), 'error');
+                $order->add_order_note(sprintf(__('PayPal order %1$s could not be updated to this order, so the payment was not taken. %2$s', 'paypal-for-woocommerce'), $paypal_order_id, trim($readable_message)));
+                wc_add_notice(__('We could not update your PayPal payment to match your order. Please try again.', 'paypal-for-woocommerce'), 'error');
+                return false;
+            }
             return true;
         } catch (Exception $ex) {
             $this->api_log->log("The exception was created on line: " . $ex->getFile() . ' ' . $ex->getLine(), 'error');
