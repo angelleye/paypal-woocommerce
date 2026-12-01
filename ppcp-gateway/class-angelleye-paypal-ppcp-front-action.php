@@ -521,6 +521,9 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                         $this->angelleye_ppcp_cc_capture();
                     }
                     break;
+                case "saved_card_3ds_return":
+                    $this->angelleye_ppcp_saved_card_3ds_return();
+                    break;
                 case "direct_capture":
                     AngellEye_Session_Manager::set('paypal_order_id', wc_clean($_GET['paypal_order_id']));
                     AngellEye_Session_Manager::set('paypal_payer_id', wc_clean($_GET['paypal_payer_id']));
@@ -889,6 +892,96 @@ class AngellEYE_PayPal_PPCP_Front_Action {
             $this->api_log->log("The exception was created on line: " . $ex->getFile() . ' ' . $ex->getLine(), 'error');
             $this->api_log->log($ex->getMessage(), 'error');
         }
+    }
+
+    /**
+     * The buyer is back from PayPal's 3D Secure page for a saved-card checkout
+     * payment (see angelleye_ppcp_capture_order_using_payment_method_token()).
+     *
+     * Checks the 3D Secure result the same way cc_capture does for new cards, then
+     * captures or authorizes the PayPal order. On any failure the order stays unpaid
+     * and the buyer goes back to pay again (the card fields run 3D Secure too).
+     */
+    public function angelleye_ppcp_saved_card_3ds_return() {
+        $order_id = isset($_GET['order_id']) ? absint(wp_unslash($_GET['order_id'])) : 0;
+        $order_key = isset($_GET['key']) ? wc_clean(wp_unslash($_GET['key'])) : '';
+        $order = $order_id ? wc_get_order($order_id) : false;
+        if (!$order || '' === $order_key || !hash_equals($order->get_order_key(), $order_key)) {
+            wc_add_notice(__('We could not find your order. Please try again.', 'paypal-for-woocommerce'), 'error');
+            wp_safe_redirect(wc_get_checkout_url());
+            exit();
+        }
+        if ($order->is_paid()) {
+            wp_safe_redirect($this->angelleye_ppcp_get_return_url($order));
+            exit();
+        }
+        // Back to the checkout when the cart is still there, otherwise (order created
+        // from the admin / pay-for-order page) to this order's payment page.
+        $retry_url = (WC()->cart && !WC()->cart->is_empty()) ? wc_get_checkout_url() : $order->get_checkout_payment_url();
+        $paypal_order_id = (string) $order->get_meta('_angelleye_ppcp_3ds_pending_paypal_order_id');
+        if ('' === $paypal_order_id) {
+            wc_add_notice(__('Your payment could not be completed. Please try again.', 'paypal-for-woocommerce'), 'error');
+            wp_safe_redirect($retry_url);
+            exit();
+        }
+        // One use only, so reloading this URL cannot capture twice.
+        $order->delete_meta_data('_angelleye_ppcp_3ds_pending_paypal_order_id');
+        $order->save_meta_data();
+
+        $is_success = false;
+        try {
+            $details = $this->payment_request->angelleye_ppcp_get_checkout_details($paypal_order_id);
+            $details_array = json_decode(wp_json_encode($details), true);
+            $status = isset($details_array['status']) ? strtoupper((string) $details_array['status']) : '';
+            if ('APPROVED' !== $status) {
+                // Verification abandoned or not completed: nothing to capture.
+                $this->api_log->log(sprintf('Saved card 3D Secure return for order #%1$s: PayPal order %2$s is %3$s, not APPROVED; payment not taken.', $order_id, $paypal_order_id, $status ? $status : 'unknown'), 'warning');
+                $order->add_order_note(sprintf(__('3D Secure for the saved card was not completed (PayPal order %1$s status: %2$s). The payment was not taken.', 'paypal-for-woocommerce'), $paypal_order_id, $status ? $status : __('unknown', 'paypal-for-woocommerce')));
+                wc_add_notice(__('Your card could not be verified. Please try again or use another payment method.', 'paypal-for-woocommerce'), 'error');
+            } else {
+                $liability_shift_result = $this->angelleye_ppcp_liability_shift($order, $details);
+                if ($liability_shift_result === $this->procceed) {
+                    AngellEye_Session_Manager::set('paypal_order_id', $paypal_order_id);
+                    $this->paymentaction = apply_filters('angelleye_ppcp_paymentaction', $this->paymentaction, $order_id);
+                    if ($this->paymentaction === 'capture') {
+                        $is_success = $this->payment_request->angelleye_ppcp_order_capture_request($order_id, false);
+                    } else {
+                        $is_success = $this->payment_request->angelleye_ppcp_order_auth_request($order_id);
+                    }
+                    $order->update_meta_data('_paymentaction', $this->paymentaction);
+                    $order->update_meta_data('_enviorment', ($this->is_sandbox) ? 'sandbox' : 'live');
+                    $order->save_meta_data();
+                } elseif ($liability_shift_result === $this->reject) {
+                    wc_add_notice(__('We cannot process your order with the payment information that you provided. Please use an alternate payment method.', 'paypal-for-woocommerce'), 'error');
+                } else {
+                    wc_add_notice(__('Something went wrong. Please try again.', 'paypal-for-woocommerce'), 'error');
+                }
+            }
+        } catch (Exception $ex) {
+            $this->api_log->log("The exception was created on line: " . $ex->getFile() . ' ' . $ex->getLine(), 'error');
+            $this->api_log->log($ex->getMessage(), 'error');
+            wc_add_notice(__('Something went wrong. Please try again.', 'paypal-for-woocommerce'), 'error');
+        }
+
+        if ($is_success === true) {
+            if (WC()->cart) {
+                WC()->cart->empty_cart();
+            }
+            AngellEye_Session_Manager::clear();
+            $result = array(
+                'result' => 'success',
+                'redirect' => $this->angelleye_ppcp_get_return_url($order),
+            );
+            // Same as cc_capture: this path bypasses WC_Checkout::process_order_payment(),
+            // so apply woocommerce_payment_successful_result for integrations such as Germanized.
+            $result = angelleye_ppcp_trigger_payment_successful_result($result, $order);
+            wp_safe_redirect($result['redirect']);
+            exit();
+        }
+        AngellEye_Session_Manager::unset('paypal_order_id');
+        AngellEye_Session_Manager::unset('paypal_transaction_details');
+        wp_safe_redirect($retry_url);
+        exit();
     }
 
     public function angelleye_ppcp_liability_shift($order, $response_object) {
