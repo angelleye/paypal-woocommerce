@@ -159,7 +159,20 @@ class WC_Gateway_CC_AngellEYE extends WC_Payment_Gateway_CC {
                 $order->update_meta_data('_enviorment', ($this->sandbox) ? 'sandbox' : 'live');
                 $order->save();
                 $this->payment_request->save_payment_token($order, $token->get_token());
-                $is_success = $this->payment_request->angelleye_ppcp_capture_order_using_payment_method_token($woo_order_id);
+                // The buyer is paying at checkout with a saved card: customer-initiated.
+                $is_success = $this->payment_request->angelleye_ppcp_capture_order_using_payment_method_token($woo_order_id, true);
+                if (is_array($is_success) && !empty($is_success['payer_action_required']) && !empty($is_success['redirect_url'])) {
+                    // The issuer requires 3D Secure: send the buyer to PayPal to verify.
+                    // The order stays unpaid and the cart is kept until the buyer comes
+                    // back to the saved_card_3ds_return handler.
+                    if (ob_get_length()) {
+                        ob_end_clean();
+                    }
+                    return array(
+                        'result' => 'success',
+                        'redirect' => $is_success['redirect_url'],
+                    );
+                }
                 if ($is_success) {
                     WC()->cart->empty_cart();
                     AngellEye_Session_Manager::clear();

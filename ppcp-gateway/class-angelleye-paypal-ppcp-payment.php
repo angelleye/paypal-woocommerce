@@ -64,6 +64,16 @@ class AngellEYE_PayPal_PPCP_Payment {
     public $cvv_code;
     public $response_code;
     public $payment_advice_code;
+    /**
+     * Set only while a saved-card payment the buyer started at checkout is being
+     * built: the stored_credential payment_type to send with payment_initiator
+     * CUSTOMER ('ONE_TIME', or 'RECURRING' when the order signs up for a
+     * subscription). Null everywhere else (renewals, admin payments, the
+     * angelleye_ppcp_add_payment_source filter), which keeps MERCHANT.
+     *
+     * @var string|null
+     */
+    private $customer_initiated_payment_type = null;
 
     public static function instance() {
         if (is_null(self::$_instance)) {
@@ -3512,7 +3522,34 @@ class AngellEYE_PayPal_PPCP_Payment {
         }
     }
 
-    public function angelleye_ppcp_capture_order_using_payment_method_token($order_id) {
+    /**
+     * Charge a saved payment method for an order.
+     *
+     * @param int  $order_id
+     * @param bool $customer_initiated True only when the buyer is paying at checkout
+     *                                 with a saved card. Renewals and admin-initiated
+     *                                 payments leave it false (merchant-initiated).
+     * @return bool|array true / false, or for a customer-initiated payment that needs
+     *                    3D Secure: array('payer_action_required' => true, 'redirect_url' => ...).
+     */
+    public function angelleye_ppcp_capture_order_using_payment_method_token($order_id, $customer_initiated = false) {
+        $previous = $this->customer_initiated_payment_type;
+        $this->customer_initiated_payment_type = null;
+        if ($customer_initiated) {
+            // PayPal's SCA payment indicators: a buyer paying with a previously saved
+            // card is CUSTOMER / ONE_TIME / SUBSEQUENT, or CUSTOMER / RECURRING /
+            // SUBSEQUENT when the payment signs up for recurring charges.
+            $is_subscription = function_exists('wcs_order_contains_subscription') && wcs_order_contains_subscription($order_id);
+            $this->customer_initiated_payment_type = $is_subscription ? 'RECURRING' : 'ONE_TIME';
+        }
+        try {
+            return $this->angelleye_ppcp_capture_order_using_payment_method_token_request($order_id, (bool) $customer_initiated);
+        } finally {
+            $this->customer_initiated_payment_type = $previous;
+        }
+    }
+
+    private function angelleye_ppcp_capture_order_using_payment_method_token_request($order_id, $customer_initiated = false) {
         try {
             $order = wc_get_order($order_id);
             $angelleye_ppcp_payment_method_title = $this->get_payment_method_title_for_order($order_id);
@@ -3841,6 +3878,44 @@ class AngellEYE_PayPal_PPCP_Payment {
                         $this->angelleye_ppcp_maybe_trigger_gzd_order_confirmation($order);
                         return true;
                     }
+                } elseif (isset($this->api_response['status']) && 'PAYER_ACTION_REQUIRED' === $this->api_response['status']) {
+                    // The card issuer wants the buyer to authenticate (3D Secure). For a
+                    // payment the buyer started at checkout, send them to PayPal's
+                    // payer-action page; PayPal brings them back to redirect_uri, where
+                    // AngellEYE_PayPal_PPCP_Front_Action::angelleye_ppcp_saved_card_3ds_return()
+                    // checks the result and captures / authorizes.
+                    $payer_action_url = '';
+                    foreach ((array) ($this->api_response['links'] ?? array()) as $link) {
+                        if (!empty($link['rel']) && 'payer-action' === $link['rel'] && !empty($link['href'])) {
+                            $payer_action_url = $link['href'];
+                            break;
+                        }
+                    }
+                    if ($customer_initiated && '' !== $payer_action_url) {
+                        $return_url = add_query_arg(array(
+                            'angelleye_ppcp_action' => 'saved_card_3ds_return',
+                            'order_id' => $order_id,
+                            'key' => $order->get_order_key(),
+                            'utm_nooverride' => '1',
+                        ), untrailingslashit(WC()->api_request_url('AngellEYE_PayPal_PPCP_Front_Action')));
+                        $order->update_meta_data('_angelleye_ppcp_3ds_pending_paypal_order_id', $this->api_response['id']);
+                        $order->save_meta_data();
+                        $order->add_order_note(sprintf(__('The card issuer requires 3D Secure for this saved card. The buyer was sent to verify the payment. PayPal order ID: %s', 'paypal-for-woocommerce'), $this->api_response['id']));
+                        $this->api_log->log(sprintf('Saved card for order #%1$s needs 3D Secure (PayPal order %2$s); redirecting the buyer to the payer-action page.', $order_id, $this->api_response['id']));
+                        return array(
+                            'payer_action_required' => true,
+                            'redirect_url' => add_query_arg('redirect_uri', rawurlencode($return_url), $payer_action_url),
+                        );
+                    }
+                    // No payer-action link, or not a checkout payment (renewals and admin
+                    // payments have no buyer to verify): stop cleanly instead of failing
+                    // without a word.
+                    $this->api_log->log(sprintf('Saved payment method for order #%1$s needs buyer authentication (PayPal order %2$s, PAYER_ACTION_REQUIRED); payment not taken.', $order_id, $this->api_response['id']), 'warning');
+                    $order->add_order_note(sprintf(__('Saved payment method was not charged: the card issuer requires the buyer to authenticate this payment (3D Secure). PayPal order ID: %s', 'paypal-for-woocommerce'), $this->api_response['id']));
+                    if (function_exists('wc_add_notice')) {
+                        wc_add_notice(__('Your bank needs to verify this payment. Please pay by entering your card details again.', 'paypal-for-woocommerce'), 'error');
+                    }
+                    return false;
                 } else {
                     return false;
                 }
@@ -5006,7 +5081,38 @@ class AngellEYE_PayPal_PPCP_Payment {
         $storedCredentials = [];
         switch ($paymentMethod) {
             case 'card':
+                if (null !== $this->customer_initiated_payment_type) {
+                    // A buyer paying at checkout with a saved card is customer-initiated.
+                    // Sending it as MERCHANT made issuers applying strong customer
+                    // authentication decline it (5650 DECLINED_SCA_REQUIRED). As a
+                    // customer-initiated payment PayPal can run 3D Secure when it is
+                    // required (PAYER_ACTION_REQUIRED, handled by the caller).
+                    $storedCredentials = array(
+                        'payment_initiator' => 'CUSTOMER',
+                        'payment_type' => $this->customer_initiated_payment_type,
+                        'usage' => 'SUBSEQUENT'
+                    );
+                    // Apply the store's 3D Secure setting to the saved card the same way
+                    // it applies to a new one: SCA_WHEN_REQUIRED (PayPal's default when
+                    // nothing is sent) or SCA_ALWAYS. PayPal accepts it with vault_id.
+                    $verification_method = $this->setting_obj->get('3d_secure_contingency', 'SCA_WHEN_REQUIRED');
+                    if (in_array($verification_method, array('SCA_WHEN_REQUIRED', 'SCA_ALWAYS'), true)) {
+                        $bodyRequest['payment_source'][$paymentMethod]['attributes']['verification']['method'] = $verification_method;
+                    }
+                    break;
+                }
+                // Renewals and admin-initiated payments: unchanged. MERCHANT was added
+                // for subscription renewals (PFW-779).
+                $storedCredentials = array(
+                    'payment_initiator' => 'MERCHANT',
+                    'payment_type' => 'UNSCHEDULED',
+                    'usage' => 'SUBSEQUENT'
+                );
+                break;
             case 'apple_pay':
+                // Unchanged: a saved Apple Pay token is a merchant token, and PayPal
+                // rejects Apple Pay orders whose stored_credential does not match the
+                // token type (#2215).
                 $storedCredentials = array(
                     'payment_initiator' => 'MERCHANT',
                     'payment_type' => 'UNSCHEDULED',
