@@ -933,9 +933,16 @@ class AngellEYE_PayPal_PPCP_Front_Action {
             $details = $this->payment_request->angelleye_ppcp_get_checkout_details($paypal_order_id);
             $details_array = json_decode(wp_json_encode($details), true);
             $status = isset($details_array['status']) ? strtoupper((string) $details_array['status']) : '';
-            if ('APPROVED' !== $status) {
+            // After the payer-action page PayPal leaves a vaulted card order at CREATED
+            // (with a capture link) and records the 3D Secure outcome in
+            // payment_source.card.authentication_result; it is not moved to APPROVED.
+            // So 3D Secure counts as done when the order is APPROVED, or CREATED with an
+            // authentication_result. The liability shift check below then decides.
+            $has_authentication_result = !empty($details_array['payment_source']['card']['authentication_result']);
+            $verification_done = 'APPROVED' === $status || ('CREATED' === $status && $has_authentication_result);
+            if (!$verification_done) {
                 // Verification abandoned or not completed: nothing to capture.
-                $this->api_log->log(sprintf('Saved card 3D Secure return for order #%1$s: PayPal order %2$s is %3$s, not APPROVED; payment not taken.', $order_id, $paypal_order_id, $status ? $status : 'unknown'), 'warning');
+                $this->api_log->log(sprintf('Saved card 3D Secure return for order #%1$s: PayPal order %2$s is %3$s%4$s; payment not taken.', $order_id, $paypal_order_id, $status ? $status : 'unknown', $has_authentication_result ? '' : ' with no 3D Secure result'), 'warning');
                 $order->add_order_note(sprintf(__('3D Secure for the saved card was not completed (PayPal order %1$s status: %2$s). The payment was not taken.', 'paypal-for-woocommerce'), $paypal_order_id, $status ? $status : __('unknown', 'paypal-for-woocommerce')));
                 wc_add_notice(__('Your card could not be verified. Please try again or use another payment method.', 'paypal-for-woocommerce'), 'error');
             } else {
