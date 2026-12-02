@@ -1635,6 +1635,7 @@ class AngellEYE_PayPal_PPCP_Payment {
                         $order->update_status('failed', sprintf(__('Payment via %s declined.', 'paypal-for-woocommerce'), $angelleye_ppcp_payment_method_title));
                         $order->save();
                         wc_add_notice(__('Unfortunately your order cannot be processed as the originating bank/merchant has declined your transaction. Please attempt your purchase again.', 'paypal-for-woocommerce'), 'error');
+                        $this->angelleye_ppcp_forget_declined_paypal_order($order, $this->api_response['id'] ?? '', $transaction_id, 'capture');
                         return false;
                     } else {
                         // PENDING / non-final capture: defer status to angelleye_ppcp_update_woo_order_status,
@@ -2338,6 +2339,7 @@ class AngellEYE_PayPal_PPCP_Payment {
                         $order->update_status('failed', sprintf(__('Payment via %s declined.', 'paypal-for-woocommerce'), $angelleye_ppcp_payment_method_title));
                         wc_add_notice(__('Unfortunately your order cannot be processed as the originating bank/merchant has declined your transaction. Please attempt your purchase again.', 'paypal-for-woocommerce'), 'error');
                         $order->save();
+                        $this->angelleye_ppcp_forget_declined_paypal_order($order, $this->api_response['id'] ?? '', $transaction_id, 'authorization');
                         return false;
                     } else {
                         $payment_status_reason = $this->api_response['purchase_units']['0']['payments']['authorizations']['0']['status_details']['reason'] ?? '';
@@ -3523,6 +3525,41 @@ class AngellEYE_PayPal_PPCP_Payment {
     }
 
     /**
+     * After a declined capture / authorization, stop the order pointing at that
+     * PayPal order.
+     *
+     * _paypal_order_id is saved as soon as PayPal returns an order ID, before the
+     * result is known, because the PayPal panel on the order screen and the
+     * session-recovery paths need it (PFW-779, PFW-1437). After a decline that
+     * PayPal order is finished: it can never be updated or captured. WooCommerce
+     * reuses a failed order when the buyer tries again, so a later attempt could
+     * pick the finished PayPal order up from the order meta. Keep the declined ID
+     * for reference instead and remove it as the order's current PayPal order.
+     *
+     * @param WC_Order $order
+     * @param string   $paypal_order_id
+     * @param string   $transaction_id Capture or authorization ID.
+     * @param string   $type           'capture' or 'authorization', for the note.
+     */
+    private function angelleye_ppcp_forget_declined_paypal_order($order, $paypal_order_id, $transaction_id, $type) {
+        if (!is_a($order, 'WC_Order') || empty($paypal_order_id)) {
+            return;
+        }
+        $order->add_meta_data('_paypal_declined_order_id', $paypal_order_id);
+        if ($paypal_order_id === $order->get_meta('_paypal_order_id')) {
+            $order->delete_meta_data('_paypal_order_id');
+        }
+        $order->save();
+        $order->add_order_note(sprintf(
+                /* translators: 1: PayPal order ID, 2: 'capture' or 'authorization', 3: capture / authorization ID. */
+                __('Declined PayPal order %1$s (%2$s ID: %3$s). A new payment attempt on this order starts a new PayPal order.', 'paypal-for-woocommerce'),
+                $paypal_order_id,
+                'capture' === $type ? __('capture', 'paypal-for-woocommerce') : __('authorization', 'paypal-for-woocommerce'),
+                $transaction_id ? $transaction_id : '-'
+        ));
+    }
+
+    /**
      * Charge a saved payment method for an order.
      *
      * @param int  $order_id
@@ -3787,6 +3824,7 @@ class AngellEYE_PayPal_PPCP_Payment {
                             if (function_exists('wc_add_notice')) {
                                 wc_add_notice(__('Unfortunately your order cannot be processed as the originating bank/merchant has declined your transaction. Please attempt your purchase again.', 'paypal-for-woocommerce'), 'error');
                             }
+                            $this->angelleye_ppcp_forget_declined_paypal_order($order, $this->api_response['id'] ?? '', $transaction_id, 'capture');
                             return false;
                         } else {
                             $payment_status_reason = $this->api_response['purchase_units']['0']['payments']['captures']['0']['status_details']['reason'] ?? '';
@@ -3856,6 +3894,7 @@ class AngellEYE_PayPal_PPCP_Payment {
                             if (function_exists('wc_add_notice')) {
                                 wc_add_notice(__('Unfortunately your order cannot be processed as the originating bank/merchant has declined your transaction. Please attempt your purchase again.', 'paypal-for-woocommerce'), 'error');
                             }
+                            $this->angelleye_ppcp_forget_declined_paypal_order($order, $this->api_response['id'] ?? '', $transaction_id, 'authorization');
                             return false;
                         } else {
                             $payment_status_reason = isset($this->api_response['purchase_units']['0']['payments']['authorizations']['0']['status_details']['reason']) ? $this->api_response['purchase_units']['0']['payments']['authorizations']['0']['status_details']['reason'] : '';
