@@ -236,6 +236,14 @@ class GooglePayCheckoutButton {
         try {
             console.log('processPayment', additionalData, JSON.stringify(paymentData));
             let thisObject = additionalData.thisObject;
+            if (thisObject.blockHandlers && angelleyeOrder.ppcp_block_wallet !== 'angelleye_ppcp_google_pay') {
+                // The buyer is retrying from the Google Pay sheet, which stays
+                // open after an error. showError() cleared the Blocks state, so
+                // set it again as the click does. Without it the order is created
+                // through the classic checkout and Blocks then creates another.
+                thisObject.blockHandlers.onClick();
+                angelleyeOrder.ppcp_block_wallet = 'angelleye_ppcp_google_pay';
+            }
             if (thisObject.blockHandlers) {
                 if (thisObject.blockHandlers.beforeCreateOrder) {
                     await thisObject.blockHandlers.beforeCreateOrder();
