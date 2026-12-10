@@ -467,7 +467,9 @@ class ApplePayCheckoutButton {
                 }));
                 if (blockHandlers) {
                     angelleyeOrder.ppcp_block_wallet = null;
-                    blockHandlers.onApproved(orderID, event.payment);
+                    // The Blocks checkout shows its own result; the Apple Pay
+                    // sheet is already closed.
+                    Promise.resolve(blockHandlers.onApproved(orderID, event.payment)).catch(() => {});
                 } else {
                     angelleyeOrder.approveOrder({orderID: orderID, payerID: ''});
                 }

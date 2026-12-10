@@ -87,6 +87,60 @@ window.angelleyePpcpWalletBlock = (function () {
         return {billing, shipping};
     };
 
+    // The latest checkout error notice, as text.
+    const getCheckoutErrorMessage = () => {
+        try {
+            const notices = ['wc/checkout', 'wc/checkout/payments', 'wc/payment-area']
+                .reduce((all, context) => all.concat(wp.data.select('core/notices').getNotices(context) || []), [])
+                .filter((notice) => notice.status === 'error');
+            return notices.length ? toText(notices[notices.length - 1].content) : '';
+        } catch (e) {
+            return '';
+        }
+    };
+
+    /**
+     * Settles once the Blocks checkout that onSubmit() starts has finished:
+     * resolves when it completes (Blocks then redirects to the order received
+     * page) and rejects when it returns to the form with an error. Blocks has
+     * already shown that error, so the rejection is marked shownByBlocks.
+     */
+    const waitForCheckoutResult = () => new Promise((resolve, reject) => {
+        let started = false;
+        let unsubscribe = null;
+        let timer = null;
+        const finish = (callback, value) => {
+            if (unsubscribe) {
+                unsubscribe();
+                unsubscribe = null;
+            }
+            clearTimeout(timer);
+            callback(value);
+        };
+        const fail = (message) => {
+            const error = new Error(message || getCheckoutErrorMessage() || __('There was an error processing your order. Please check for any charges in your payment method and review your order history before placing the order again.', 'paypal-for-woocommerce'));
+            error.shownByBlocks = true;
+            finish(reject, error);
+        };
+        unsubscribe = wp.data.subscribe(() => {
+            const checkout = wp.data.select(CHECKOUT_STORE_KEY);
+            if (checkout.isComplete() && !checkout.hasError()) {
+                finish(resolve, {});
+            } else if (!checkout.isIdle()) {
+                started = true;
+            } else if (started) {
+                fail();
+            }
+        });
+        // In case the checkout never starts, e.g. a form error Blocks shows
+        // before submitting.
+        timer = setTimeout(() => {
+            if (!started) {
+                fail();
+            }
+        }, 10000);
+    });
+
     /**
      * Renders the wallet button into containerId and completes the Blocks
      * checkout once PayPal has confirmed the payment. getHandlers(propsRef)
@@ -134,7 +188,9 @@ window.angelleyePpcpWalletBlock = (function () {
                     getCartDetails,
                     onApproved: (orderID, payment) => {
                         approvedRef.current = Object.assign({orderID}, wallet.toBlocksAddresses(payment));
+                        const result = waitForCheckoutResult();
                         propsRef.current.onSubmit();
+                        return result;
                     }
                 }, getHandlers(propsRef))).render('#' + containerId);
             });

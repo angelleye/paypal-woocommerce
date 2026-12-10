@@ -430,16 +430,65 @@ const angelleyeOrder = {
             return data;
         });
     },
-    approveOrder: ({orderID, payerID, errorLogId}) => {
+    /**
+     * Completes an approved PayPal order: captures it on the checkout page and
+     * with "skip final review", otherwise opens the review page.
+     *
+     * By default it redirects to the result itself. With waitForResult it does
+     * not leave the page: the promise resolves with {redirect} once the payment
+     * is taken (or, without "skip final review", with the review page), and
+     * rejects with the error message when it fails, so a wallet sheet can be
+     * answered with the real result before the caller redirects.
+     *
+     * @returns {Promise<{redirect: string}>}
+     */
+    approveOrder: ({orderID, payerID, errorLogId, waitForResult = false}) => {
         if (angelleyeOrder.isCheckoutPage()) {
-            angelleyeOrder.checkoutFormCapture({payPalOrderId: orderID, errorLogId})
-        } else {
-            if (angelleye_ppcp_manager.is_skip_final_review === 'yes') {
-                window.location.href = angelleye_ppcp_manager.direct_capture + '&paypal_order_id=' + orderID + '&paypal_payer_id=' + payerID + '&from=' + angelleye_ppcp_manager.page;
-            } else {
-                window.location.href = angelleye_ppcp_manager.checkout_url + '&paypal_order_id=' + orderID + (payerID ? '&paypal_payer_id=' + payerID : '') + '&from=' + angelleye_ppcp_manager.page;
+            return angelleyeOrder.checkoutFormCapture({payPalOrderId: orderID, errorLogId, waitForResult});
+        }
+        let redirect;
+        if (angelleye_ppcp_manager.is_skip_final_review === 'yes') {
+            redirect = angelleye_ppcp_manager.direct_capture + '&paypal_order_id=' + orderID + '&paypal_payer_id=' + payerID + '&from=' + angelleye_ppcp_manager.page;
+            if (waitForResult) {
+                return angelleyeOrder.directCapture(redirect);
             }
-    }
+        } else {
+            redirect = angelleye_ppcp_manager.checkout_url + '&paypal_order_id=' + orderID + (payerID ? '&paypal_payer_id=' + payerID : '') + '&from=' + angelleye_ppcp_manager.page;
+        }
+        if (!waitForResult) {
+            window.location.href = redirect;
+        }
+        return Promise.resolve({redirect});
+    },
+    /**
+     * Runs the "skip final review" capture as a JSON request instead of a page
+     * load. Resolves with {redirect} (the order received page) or rejects with
+     * the checkout error.
+     */
+    directCapture: (directCaptureUrl) => {
+        return fetch(directCaptureUrl + '&angelleye_ppcp_response=json', {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: {'Accept': 'application/json'}
+        }).then((res) => res.json()).catch(() => {
+            throw new Error(localizedMessages.general_error_message);
+        }).then((data) => {
+            return angelleyeOrder.getCaptureResult(data);
+        });
+    },
+    /**
+     * The result of a capture request: {redirect} on success, otherwise an
+     * Error with the checkout's error message.
+     */
+    getCaptureResult: (data) => {
+        let result = data && data.data && typeof data.data.result !== 'undefined' ? data.data : data;
+        if (result && result.result === 'success' && result.redirect) {
+            return {redirect: result.redirect};
+        }
+        let message = result && result.messages ? jQuery('<div>').html(result.messages).text().trim() : '';
+        let error = new Error(message || localizedMessages.general_error_message);
+        error.captureFailed = true;
+        throw error;
     },
     /**
      * Flag whether the wallet address should override the posted checkout
@@ -865,11 +914,24 @@ const angelleyeOrder = {
             });
         }
     },
-    checkoutFormCapture: ({checkoutSelector, payPalOrderId, errorLogId}) => {
+    /**
+     * Captures the PayPal order for the checkout form. By default it redirects
+     * to the result (order received page, or back to the checkout with the
+     * error). With waitForResult it stays on the page: the promise resolves
+     * with {redirect} after a successful capture and rejects with the error
+     * message, which the caller shows.
+     *
+     * @returns {Promise<{redirect: string}>}
+     */
+    checkoutFormCapture: ({checkoutSelector, payPalOrderId, errorLogId, waitForResult = false}) => {
         if (typeof checkoutSelector === 'undefined') {
             checkoutSelector = angelleyeOrder.getCheckoutSelectorCss();
         }
         let captureUrl = angelleye_ppcp_manager.cc_capture + "&paypal_order_id=" + payPalOrderId + "&woocommerce-process-checkout-nonce=" + angelleye_ppcp_manager.woocommerce_process_checkout + "&is_pay_page=" + angelleye_ppcp_manager.is_pay_page;
+        if (waitForResult) {
+            // The server returns the error instead of keeping it for the next page.
+            captureUrl += '&angelleye_ppcp_return_messages=yes';
+        }
         let data;
         if (angelleyeOrder.isCheckoutPage()) {
             data = jQuery(checkoutSelector).serialize();
@@ -881,7 +943,7 @@ const angelleyeOrder = {
             });
             jQuery(checkoutSelector).submit();
         }
-        fetch(captureUrl, {
+        let capture = fetch(captureUrl, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/x-www-form-urlencoded'
@@ -889,8 +951,21 @@ const angelleyeOrder = {
             body: data
         }).then(function (res) {
             return res.json();
-        }).then(function (data) {
+        });
+        if (waitForResult) {
+            return capture.catch(() => {
+                throw new Error(localizedMessages.general_error_message);
+            }).then((data) => {
+                return angelleyeOrder.getCaptureResult(data);
+            }).catch((error) => {
+                jQuery(checkoutSelector).removeClass('processing paypal_cc_submiting CardFields createOrder');
+                angelleyeOrder.hideProcessingSpinner('#customer_details, .woocommerce-checkout-review-order');
+                throw error;
+            });
+        }
+        return capture.then(function (data) {
             window.location.href = data.data.redirect;
+            return {redirect: data.data.redirect};
         }).catch((error) => {
             console.log('capture error', error);
             jQuery(checkoutSelector).removeClass('processing paypal_cc_submiting CardFields createOrder');
