@@ -1748,14 +1748,15 @@ if (!function_exists('angelleye_ppcp_get_unpaid_order_id_by_paypal_order_id')) {
         if (empty($paypal_order_id) || !function_exists('wc_get_orders')) {
             return 0;
         }
+        $paypal_order_id = (string) $paypal_order_id;
+        // meta_key / meta_value rather than meta_query: the legacy (post) order
+        // store drops meta_query, which left only the status filter and returned
+        // the newest unpaid order whatever its PayPal order. Both stores support
+        // these two.
         $order_ids = wc_get_orders(array(
             'status' => array('pending', 'failed', 'checkout-draft'),
-            'meta_query' => array(
-                array(
-                    'key' => '_paypal_order_id',
-                    'value' => $paypal_order_id,
-                ),
-            ),
+            'meta_key' => '_paypal_order_id',
+            'meta_value' => $paypal_order_id,
             'orderby' => 'date',
             'order' => 'DESC',
             'limit' => 1,
@@ -1765,7 +1766,8 @@ if (!function_exists('angelleye_ppcp_get_unpaid_order_id_by_paypal_order_id')) {
             return 0;
         }
         $order = wc_get_order($order_ids[0]);
-        if (!$order) {
+        // Never trust the query alone: the order must carry this PayPal order.
+        if (!$order || (string) $order->get_meta('_paypal_order_id') !== $paypal_order_id) {
             return 0;
         }
         $customer_id = (int) $order->get_customer_id();
