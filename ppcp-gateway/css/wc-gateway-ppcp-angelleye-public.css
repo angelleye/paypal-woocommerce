@@ -488,3 +488,9 @@ apple-pay-button {
 .widget_shopping_cart_content:not(:has(.woocommerce-mini-cart__buttons > *)) .angelleye_ppcp-mini-cart-or {
     display: none;
 }
+
+/* Blocks checkout: space between the card fields and the "Save payment method to my account." checkbox (credit card gateway only). */
+#wc-angelleye_ppcp_cc-form + .wc-block-components-payment-methods__save-card-info,
+.wc-block-components-radio-control-accordion-content:has(#wc-angelleye_ppcp_cc-form) .wc-block-components-payment-methods__save-card-info {
+    margin-top: 12px;
+}

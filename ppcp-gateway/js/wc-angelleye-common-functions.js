@@ -195,6 +195,7 @@ const angelleyeOrder = {
                 jQuery(document.body).off('angelleye_ppcp_cc_error.ppcpBlocks', errorHandler);
                 angelleyeOrder.ppcp_block_mode = false;
                 angelleyeOrder.blockCreateOrderError = null;
+                angelleyeOrder.ppcp_block_save_payment = false;
             };
             const approvalHandler = (e, data) => {
                 if (settled) return;
@@ -276,6 +277,11 @@ const angelleyeOrder = {
             formData += '&payment_method=' + encodeURIComponent(blockWallet || 'angelleye_ppcp_cc');
             formData += '&angelleye_ppcp_payment_method_title=' + encodeURIComponent(paymentMethodTitle);
             formData += '&woocommerce-process-checkout-nonce=' + angelleye_ppcp_manager.woocommerce_process_checkout;
+            if (!blockWallet && angelleyeOrder.ppcp_block_save_payment === true) {
+                // Blocks "Save payment information" ticked: same field the classic
+                // checkout posts, read by angelleye_ppcp_is_save_payment_method().
+                formData += '&wc-angelleye_ppcp_cc-new-payment-method=true';
+            }
             if (blockWallet && (billingDetails || shippingDetails)) {
                 // The express button: the wallet contacts are the address, the
                 // Blocks form may be empty.
@@ -989,6 +995,13 @@ const angelleyeOrder = {
                         // then return SUCCESS with paymentMethodData, and the
                         // Store API /wc/store/v1/checkout POST will carry the id
                         // into process_payment() for capture.
+                        // Blocks shows its own processing state from here. Release our
+                        // overlay and submit guards now: if process_payment() fails
+                        // (3D Secure not passed, card declined) Blocks shows the error,
+                        // and the form must stay editable and submittable for a retry.
+                        angelleyeOrder.stopPpcpCcSubmitWatchdog();
+                        angelleyeOrder.hideProcessingSpinner(spinnerSelectors);
+                        jQuery(checkoutSelector).removeClass('processing paypal_cc_submiting createOrder');
                         jQuery(document.body).trigger('angelleye_ppcp_cc_approved', [{paypalOrderId: data.orderID}]);
                         return;
                     }

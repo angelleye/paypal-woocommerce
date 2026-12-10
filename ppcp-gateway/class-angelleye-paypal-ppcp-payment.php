@@ -421,6 +421,7 @@ class AngellEYE_PayPal_PPCP_Payment {
                 }
                 unset($body_request['application_context']);
             }
+            $body_request = $this->angelleye_ppcp_add_card_verification_method($body_request, $payment_method_id);
             $body_request = $this->angelleye_ppcp_apply_wallet_sheet_total($body_request, $decimals);
             $body_request = angelleye_ppcp_remove_empty_key($body_request);
             $args = array(
@@ -3406,6 +3407,33 @@ class AngellEYE_PayPal_PPCP_Payment {
             $this->api_log->log($ex->getMessage(), 'error');
             return new WP_Error('error', $ex->getMessage());
         }
+    }
+
+    /**
+     * Ask PayPal for 3D Secure on a new card entered in the card fields, as the
+     * store's "Contingency for 3D Secure" setting says (SCA_WHEN_REQUIRED, PayPal's
+     * default, or SCA_ALWAYS). The Card Fields SDK then runs the challenge in the
+     * browser and the liability shift is checked before capture.
+     *
+     * PFW-921 applied the setting through Hosted Fields' submit({contingencies}).
+     * Card Fields (PFW-1873) do not take it there, so it goes on Create Order:
+     * payment_source.card.attributes.verification.method.
+     *
+     * @param array  $body_request
+     * @param string $payment_method_id The WooCommerce gateway the buyer paid with.
+     * @return array
+     */
+    private function angelleye_ppcp_add_card_verification_method($body_request, $payment_method_id) {
+        if ('angelleye_ppcp_cc' !== $payment_method_id) {
+            // Only the card fields gateway: never the PayPal buttons (including their
+            // own card option), Venmo, Apple Pay or Google Pay.
+            return $body_request;
+        }
+        $verification_method = $this->setting_obj->get('3d_secure_contingency', 'SCA_WHEN_REQUIRED');
+        if (in_array($verification_method, array('SCA_WHEN_REQUIRED', 'SCA_ALWAYS'), true)) {
+            $body_request['payment_source']['card']['attributes']['verification']['method'] = $verification_method;
+        }
+        return $body_request;
     }
 
     public function angelleye_ppcp_add_payment_source_parameter($request) {
