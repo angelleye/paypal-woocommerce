@@ -16,7 +16,8 @@ class GooglePayCheckoutButton {
      *     promise that rejects to stop the payment, and useCheckoutAddress, to
      *     take the address from the checkout form instead of the sheet. The
      *     order is then completed by the Blocks checkout instead of
-     *     approveOrder().
+     *     approveOrder(); onApproved() returns a promise of the checkout's
+     *     result.
      */
     constructor(blockHandlers = null) {
         this.blockHandlers = blockHandlers;
@@ -26,9 +27,18 @@ class GooglePayCheckoutButton {
         return this.blockHandlers ? this.blockHandlers.getCartDetails(angelleyeOrder.getCartDetails()) : angelleyeOrder.getCartDetails(this.containerSelector);
     }
 
-    showError(message) {
+    /**
+     * @param message
+     * @param {boolean} shownByBlocks The Blocks checkout has already shown the
+     *     error: only reset the button's Blocks state.
+     */
+    showError(message, shownByBlocks = false) {
         if (this.blockHandlers) {
             angelleyeOrder.ppcp_block_wallet = null;
+            if (shownByBlocks) {
+                this.blockHandlers.onCancel();
+                return;
+            }
             this.blockHandlers.onError(message && typeof message === 'object' && message.message ? message.message : message);
         } else {
             angelleyeOrder.showError(message);
@@ -153,6 +163,17 @@ class GooglePayCheckoutButton {
         return errorObject;
     }
 
+    /**
+     * Answers Google Pay with the result of the payment.
+     *
+     * Without 3D Secure the sheet stays open until the payment is taken: SUCCESS
+     * once it is captured (then the page goes to the order received page), or
+     * ERROR with the message when it fails, so the buyer can try again.
+     *
+     * With 3D Secure the sheet has to close before the challenge, so it reports
+     * SUCCESS at that point. Whatever happens after (the challenge or the
+     * capture failing) is shown on the page, or the page redirects on success.
+     */
     onPaymentAuthorized(additionalData, paymentData) {
         // let thisObj = this;
         console.log('onPaymentAuthorized', additionalData, paymentData);
@@ -172,7 +193,12 @@ class GooglePayCheckoutButton {
                 }
             };
             additionalData.thisObject.processPayment(additionalData, paymentData, closeSheet)
-                .then(closeSheet)
+                .then((result) => {
+                    closeSheet();
+                    if (result && result.redirect) {
+                        window.location.href = result.redirect;
+                    }
+                })
                 .catch(function (error) {
                     let errorMessage = additionalData.thisObject.parseErrorMessage(error);
                     angelleyeOrder.hideProcessingSpinner();
@@ -278,7 +304,9 @@ class GooglePayCheckoutButton {
 
             if (thisObject.blockHandlers) {
                 angelleyeOrder.ppcp_block_wallet = null;
-                thisObject.blockHandlers.onApproved(orderID, paymentData);
+                // Waits for the Blocks checkout, which captures the payment and
+                // then redirects to the order received page itself.
+                await thisObject.blockHandlers.onApproved(orderID, paymentData);
                 return { transactionState: "SUCCESS" };
             }
             // check if the billing address details are available
@@ -297,14 +325,14 @@ class GooglePayCheckoutButton {
                 }
                 await angelleyeOrder.shippingAddressUpdate({shippingDetails}, {billingDetails}, additionalData.thisObject.errorLogId);
             }
-            /* Capture the Order */
-            angelleyeOrder.approveOrder({orderID: orderID, payerID: ''});
-            return { transactionState: "SUCCESS" };
+            /* Capture the Order, and wait for the result */
+            const result = await angelleyeOrder.approveOrder({orderID: orderID, payerID: '', errorLogId: thisObject.errorLogId, waitForResult: true});
+            return { transactionState: "SUCCESS", redirect: result.redirect };
         } catch (error) {
             console.log('processPaymentError', error);
             let errorMessage = additionalData.thisObject.parseErrorMessage(error);
             if (additionalData.thisObject.blockHandlers) {
-                additionalData.thisObject.showError(errorMessage);
+                additionalData.thisObject.showError(errorMessage, !!(error && error.shownByBlocks));
             } else {
                 angelleyeOrder.handleCreateOrderError(errorMessage, additionalData.thisObject.errorLogId);
             }

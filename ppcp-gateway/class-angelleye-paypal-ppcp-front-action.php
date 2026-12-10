@@ -647,6 +647,26 @@ class AngellEYE_PayPal_PPCP_Front_Action {
         exit();
     }
 
+    /**
+     * The cc_capture response for a payment that was not taken. By default the
+     * error stays in the session for the page the buyer is sent to. A caller
+     * that stays on the page (angelleye_ppcp_return_messages=yes, used by
+     * Google Pay to answer its sheet) gets the error in the response instead.
+     *
+     * @param string $redirect
+     * @return array
+     */
+    private function angelleye_ppcp_capture_failure_response($redirect) {
+        $response = array(
+            'result' => 'failure',
+            'redirect' => $redirect,
+        );
+        if (isset($_GET['angelleye_ppcp_return_messages']) && 'yes' === $_GET['angelleye_ppcp_return_messages']) {
+            $response['messages'] = wc_print_notices(true);
+        }
+        return $response;
+    }
+
     public function angelleye_ppcp_get_return_url($order = null) {
         if ($order) {
             $return_url = $order->get_checkout_order_received_url();
@@ -692,10 +712,7 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                         if (ob_get_length()) {
                             ob_end_clean();
                         }
-                        wp_send_json_success(array(
-                            'result' => 'failure',
-                            'redirect' => ae_get_checkout_url()
-                        ));
+                        wp_send_json_success($this->angelleye_ppcp_capture_failure_response(ae_get_checkout_url()));
                         exit();
                     }
                 }
@@ -751,16 +768,10 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                     // set this to null so that frontend third party plugin doesn't trigger reload on update_order_review ajax call
                     WC()->session->set('reload_checkout', null);
                     if (isset($_GET['is_pay_page']) && 'yes' === $_GET['is_pay_page']) {
-                        wp_send_json_success(array(
-                            'result' => 'failure',
-                            'redirect' => $order->get_checkout_payment_url()
-                        ));
+                        wp_send_json_success($this->angelleye_ppcp_capture_failure_response($order->get_checkout_payment_url()));
                     } else {
                         remove_filter('woocommerce_get_checkout_url', [$this->smart_button, 'angelleye_ppcp_woocommerce_get_checkout_url']);
-                        wp_send_json_success(array(
-                            'result' => 'failure',
-                            'redirect' => ae_get_checkout_url()
-                        ));
+                        wp_send_json_success($this->angelleye_ppcp_capture_failure_response(ae_get_checkout_url()));
                     }
                 }
                 exit();
@@ -1133,6 +1144,12 @@ class AngellEYE_PayPal_PPCP_Front_Action {
     }
 
     public function angelleye_ppcp_direct_capture() {
+        if (isset($_GET['angelleye_ppcp_response']) && 'json' === $_GET['angelleye_ppcp_response']) {
+            // Requested by a wallet that waits for the payment result before it
+            // closes its sheet: WC_Checkout then answers with the checkout's JSON
+            // (result, redirect, messages) instead of redirecting.
+            add_filter('wp_doing_ajax', '__return_true');
+        }
         $this->angelleye_ppcp_create_woo_order();
     }
 
