@@ -188,6 +188,14 @@ class WC_Gateway_CC_AngellEYE extends WC_Payment_Gateway_CC {
                     if (ob_get_length()) {
                         ob_end_clean();
                     }
+                    if (angelleye_ppcp_is_store_api_request()) {
+                        // Blocks shows the notice in place on a failure result; a success
+                        // result would just reload the checkout.
+                        return array(
+                            'result' => 'failure',
+                            'redirect' => '',
+                        );
+                    }
                     return array(
                         'result' => 'success',
                         'redirect' => wc_get_checkout_url()
@@ -216,6 +224,19 @@ class WC_Gateway_CC_AngellEYE extends WC_Payment_Gateway_CC {
                 exit();
             } elseif (!empty($angelleye_ppcp_paypal_order_id)) {
                 $order = wc_get_order($woo_order_id);
+                if (!empty($_POST['paypal_order_id']) && !$this->angelleye_ppcp_card_fields_liability_shift_passed($order, $angelleye_ppcp_paypal_order_id)) {
+                    // Blocks: the card fields approved the PayPal order, but the 3D Secure
+                    // result does not allow capturing it (the classic checkout runs the
+                    // same check in cc_capture).
+                    AngellEye_Session_Manager::clear();
+                    if (ob_get_length()) {
+                        ob_end_clean();
+                    }
+                    return array(
+                        'result' => 'failure',
+                        'redirect' => '',
+                    );
+                }
                 if ($this->paymentaction === 'capture') {
                     $is_success = $this->payment_request->angelleye_ppcp_order_capture_request($woo_order_id);
                 } else {
@@ -274,6 +295,35 @@ class WC_Gateway_CC_AngellEYE extends WC_Payment_Gateway_CC {
             'result'   => 'failure',
             'redirect' => wc_get_checkout_url(),
         );
+    }
+
+    /**
+     * The 3D Secure check the classic checkout runs in cc_capture, for a card-fields
+     * payment that reaches process_payment() directly (WooCommerce Blocks).
+     *
+     * @param WC_Order $order
+     * @param string   $paypal_order_id
+     * @return bool True when the payment may be captured.
+     */
+    private function angelleye_ppcp_card_fields_liability_shift_passed($order, $paypal_order_id) {
+        if (!class_exists('AngellEYE_PayPal_PPCP_Front_Action') && defined('PAYPAL_FOR_WOOCOMMERCE_PLUGIN_DIR')) {
+            include_once PAYPAL_FOR_WOOCOMMERCE_PLUGIN_DIR . '/ppcp-gateway/class-angelleye-paypal-ppcp-front-action.php';
+        }
+        if (!class_exists('AngellEYE_PayPal_PPCP_Front_Action')) {
+            return true;
+        }
+        $front_action = AngellEYE_PayPal_PPCP_Front_Action::instance();
+        $details = $this->payment_request->angelleye_ppcp_get_checkout_details($paypal_order_id);
+        $result = $front_action->angelleye_ppcp_liability_shift($order, $details);
+        if ($result === $front_action->procceed) {
+            return true;
+        }
+        if ($result === $front_action->reject) {
+            wc_add_notice(__('Your card issuer could not verify this payment. Please try again or use a different card.', 'paypal-for-woocommerce'), 'error');
+        } else {
+            wc_add_notice(__('We could not verify your card. Please try again.', 'paypal-for-woocommerce'), 'error');
+        }
+        return false;
     }
 
     public function is_available() {

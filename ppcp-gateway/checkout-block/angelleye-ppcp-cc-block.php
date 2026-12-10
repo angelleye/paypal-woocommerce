@@ -56,7 +56,7 @@ final class AngellEYE_PPCP_CC_Block extends AbstractPaymentMethodType {
         // wc-blocks-checkout / wc-blocks-data-store are required because
         // ppcp-cc.js reads wc.blocksCheckout and wc.wcBlocksData; WC now
         // emits a "dependency-missing" warning when they're not declared.
-        wp_register_script('angelleye_ppcp_cc-blocks-integration', PAYPAL_FOR_WOOCOMMERCE_ASSET_URL . 'ppcp-gateway/checkout-block/ppcp-cc.js', array('jquery', 'wc-blocks-registry', 'wc-blocks-checkout', 'wc-blocks-data-store', 'wc-settings', 'wp-element', 'wp-i18n'), VERSION_PFW, true);
+        wp_register_script('angelleye_ppcp_cc-blocks-integration', PAYPAL_FOR_WOOCOMMERCE_ASSET_URL . 'ppcp-gateway/checkout-block/ppcp-cc.js', array('jquery', 'wc-blocks-registry', 'wc-blocks-checkout', 'wc-blocks-data-store', 'wc-settings', 'wp-element', 'wp-i18n', 'wp-hooks', 'wp-data'), VERSION_PFW, true);
         if (angelleye_ppcp_has_active_session()) {
             $order_button_text = apply_filters('angelleye_ppcp_cc_order_review_page_place_order_button_text', __('Confirm Your PayPal Order', 'paypal-for-woocommerce'));
         } else {
@@ -107,11 +107,22 @@ final class AngellEYE_PPCP_CC_Block extends AbstractPaymentMethodType {
     }
 
     public function get_payment_method_data() {
+        // Same rules as the classic checkout (WC_Gateway_CC_AngellEYE::payment_fields()):
+        // saved cards are listed whenever the gateway supports tokenization; the
+        // "save" option is offered when tokenized payments are enabled and the cart is
+        // not a subscription (subscriptions always save the card).
+        $supports_tokenization = $this->gateway && $this->gateway->supports('tokenization');
+        $can_vault = $supports_tokenization
+                && !empty($this->gateway->enable_tokenized_payments)
+                && (!function_exists('angelleye_ppcp_is_vault_capability_available') || angelleye_ppcp_is_vault_capability_available());
+        $is_cart_subscription = function_exists('angelleye_ppcp_is_cart_subscription') && angelleye_ppcp_is_cart_subscription();
         return [
             'cc_title' => $this->get_setting('advanced_card_payments_title'),
             'description' => $this->get_setting('description'),
             'supports' => $this->get_supported_features(),
-            'icons' => $this->gateway->get_block_icon()
+            'icons' => $this->gateway->get_block_icon(),
+            'show_saved_cards' => $supports_tokenization,
+            'show_save_option' => $can_vault && !$is_cart_subscription,
         ];
     }
 }

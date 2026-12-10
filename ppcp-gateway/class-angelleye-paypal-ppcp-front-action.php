@@ -718,10 +718,10 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                     $order->save_meta_data();
                 } elseif ($liability_shift_result === 2) {
                     $is_success = false;
-                    wc_add_notice(__('We cannot process your order with the payment information that you provided. Please use an alternate payment method.', 'paypal-for-woocommerce'), 'error');
+                    wc_add_notice(__('Your card issuer could not verify this payment. Please try again or use a different card.', 'paypal-for-woocommerce'), 'error');
                 } elseif ($liability_shift_result === 3) {
                     $is_success = false;
-                    wc_add_notice(__('Something went wrong. Please try again.', 'paypal-for-woocommerce'), 'error');
+                    wc_add_notice(__('We could not verify your card. Please try again.', 'paypal-for-woocommerce'), 'error');
                 }
                 if ($is_success) {
                     WC()->cart->empty_cart();
@@ -959,9 +959,9 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                     $order->update_meta_data('_enviorment', ($this->is_sandbox) ? 'sandbox' : 'live');
                     $order->save_meta_data();
                 } elseif ($liability_shift_result === $this->reject) {
-                    wc_add_notice(__('We cannot process your order with the payment information that you provided. Please use an alternate payment method.', 'paypal-for-woocommerce'), 'error');
+                    wc_add_notice(__('Your card issuer could not verify this payment. Please try again or use a different card.', 'paypal-for-woocommerce'), 'error');
                 } else {
-                    wc_add_notice(__('Something went wrong. Please try again.', 'paypal-for-woocommerce'), 'error');
+                    wc_add_notice(__('We could not verify your card. Please try again.', 'paypal-for-woocommerce'), 'error');
                 }
             }
         } catch (Exception $ex) {
