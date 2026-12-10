@@ -16,6 +16,10 @@ class AngellEYE_PayPal_PPCP_Payment {
 
     use WC_PPCP_Pre_Orders_Trait;
 
+    // A capture lock older than this was left by a request that stopped: the
+    // capture call itself times out after 60 seconds.
+    const CAPTURE_LOCK_STALE_AFTER = 2 * MINUTE_IN_SECONDS;
+
     public $is_sandbox;
     protected static $_instance = null;
     public AngellEYE_PayPal_PPCP_Request $api_request;
@@ -1426,13 +1430,57 @@ class AngellEYE_PayPal_PPCP_Payment {
         return '';
     }
 
-	public function angelleye_ppcp_order_capture_request($woo_order_id, $need_to_update_order = true) {
+    /**
+     * Captures the PayPal order of a WooCommerce order, once.
+     *
+     * - An order that already has the capture for this PayPal order is not
+     *   captured again (a repeated request, e.g. a second wallet callback).
+     * - Only one request at a time captures a PayPal order. A request that had
+     *   to wait checks PayPal first and stops if the other one captured it.
+     * - The PayPal-Request-Id is the same for repeats of the same attempt, so
+     *   PayPal answers a repeat with the first result instead of a new capture.
+     * - ORDER_ALREADY_CAPTURED completes the order with the existing capture.
+     *
+     * @param int  $woo_order_id
+     * @param bool $need_to_update_order Update (PATCH) the PayPal order first.
+     * @return bool Whether the order is paid.
+     */
+    public function angelleye_ppcp_order_capture_request($woo_order_id, $need_to_update_order = true) {
         try {
             $order = wc_get_order($woo_order_id);
             $paypal_order_id = $this->angelleye_ppcp_resolve_paypal_order_id($order, 'capture');
             if ('' === $paypal_order_id) {
                 return false;
             }
+            if ($this->angelleye_ppcp_is_order_captured($order, $paypal_order_id)) {
+                $this->api_log->log(sprintf('Capture was not sent for order #%1$s: PayPal order %2$s is already captured (%3$s).', $woo_order_id, $paypal_order_id, $order->get_transaction_id()));
+                return true;
+            }
+            $lock = $this->angelleye_ppcp_acquire_capture_lock($paypal_order_id);
+            if (!$lock['acquired']) {
+                $this->api_log->log(sprintf('Capture was not sent for order #%1$s: another request is still capturing PayPal order %2$s.', $woo_order_id, $paypal_order_id), 'error');
+                wc_add_notice(__('Your payment is already being processed. Please wait a moment and check your email or account for the order confirmation before trying again.', 'paypal-for-woocommerce'), 'error');
+                return false;
+            }
+            try {
+                if ($lock['waited'] && $this->angelleye_ppcp_is_paypal_order_completed($paypal_order_id)) {
+                    $this->api_log->log(sprintf('Capture was not sent for order #%1$s: PayPal order %2$s was captured by a concurrent request.', $woo_order_id, $paypal_order_id));
+                    return true;
+                }
+                return $this->angelleye_ppcp_send_order_capture_request($woo_order_id, $need_to_update_order, $paypal_order_id);
+            } finally {
+                $this->angelleye_ppcp_release_capture_lock($paypal_order_id);
+            }
+        } catch (Exception $ex) {
+            $this->api_log->log("The exception was created on line: " . $ex->getFile() . ' ' . $ex->getLine(), 'error');
+            $this->api_log->log($ex->getMessage(), 'error');
+        }
+        return false;
+    }
+
+	private function angelleye_ppcp_send_order_capture_request($woo_order_id, $need_to_update_order, $paypal_order_id) {
+        try {
+            $order = wc_get_order($woo_order_id);
             if ($need_to_update_order) {
                 $bool = $this->angelleye_ppcp_update_order($order, $paypal_order_id);
                 if($bool === false) {
@@ -1445,9 +1493,22 @@ class AngellEYE_PayPal_PPCP_Payment {
                 'redirection' => 5,
                 'httpversion' => '1.1',
                 'blocking' => true,
-                'headers' => array('Content-Type' => 'application/json', 'Authorization' => '', "prefer" => "return=representation", 'PayPal-Request-Id' => $this->generate_request_id(), 'Paypal-Auth-Assertion' => $this->angelleye_ppcp_paypalauthassertion()),
+                'headers' => array('Content-Type' => 'application/json', 'Authorization' => '', "prefer" => "return=representation", 'PayPal-Request-Id' => $this->angelleye_ppcp_capture_request_id($order, $paypal_order_id), 'Paypal-Auth-Assertion' => $this->angelleye_ppcp_paypalauthassertion()),
             );
             $this->api_response = $this->api_request->request($this->paypal_order_api . $paypal_order_id . '/capture', $args, 'capture_order');
+            if ($this->angelleye_ppcp_is_order_already_captured_error($this->api_response)) {
+                // Captured by an earlier request whose answer never arrived (e.g. a
+                // timeout): complete the order with that capture instead of failing it.
+                $captured_order = $this->angelleye_ppcp_get_completed_paypal_order($paypal_order_id);
+                if (!empty($captured_order)) {
+                    $this->api_response = $captured_order;
+                    $order->add_order_note(sprintf(__('PayPal order %s was already captured. The order is completed with the existing capture.', 'paypal-for-woocommerce'), $paypal_order_id));
+                }
+            } elseif (empty($this->api_response['id']) && $this->angelleye_ppcp_is_capture_rejected($this->api_response)) {
+                // PayPal answered and refused: the next attempt needs a new request ID,
+                // or PayPal would return this same answer again.
+                $this->angelleye_ppcp_next_capture_attempt($order, $paypal_order_id);
+            }
             $angelleye_ppcp_payment_method_title = $this->get_set_payment_method_title_from_session($woo_order_id);
             if (!empty($angelleye_ppcp_payment_method_title)) {
                 $order->set_payment_method_title($angelleye_ppcp_payment_method_title);
@@ -1680,6 +1741,150 @@ class AngellEYE_PayPal_PPCP_Payment {
             $this->api_log->log("The exception was created on line: " . $ex->getFile() . ' ' . $ex->getLine(), 'error');
             $this->api_log->log($ex->getMessage(), 'error');
         }
+    }
+
+    /**
+     * Whether the order already has the capture of this PayPal order: a capture
+     * ID, the PayPal order saved on it and a completed or pending capture.
+     *
+     * @param WC_Order $order
+     * @param string   $paypal_order_id
+     * @return bool
+     */
+    private function angelleye_ppcp_is_order_captured($order, $paypal_order_id) {
+        if (!$order instanceof WC_Order || '' === (string) $order->get_transaction_id()) {
+            return false;
+        }
+        if ((string) $paypal_order_id !== (string) $order->get_meta('_paypal_order_id')) {
+            return false;
+        }
+        return in_array(strtoupper((string) $order->get_meta('_payment_status')), array('COMPLETED', 'PENDING'), true);
+    }
+
+    private function angelleye_ppcp_capture_lock_name($paypal_order_id) {
+        return 'angelleye_ppcp_capture_lock_' . preg_replace('/[^A-Za-z0-9]/', '', (string) $paypal_order_id);
+    }
+
+    /**
+     * Lets one request at a time capture a PayPal order. Waits up to 30 seconds
+     * for a request that is already capturing it.
+     *
+     * @param string $paypal_order_id
+     * @return array acquired: whether this request holds the lock; waited: whether
+     *     another request held it first.
+     */
+    private function angelleye_ppcp_acquire_capture_lock($paypal_order_id) {
+        global $wpdb;
+        $name = $this->angelleye_ppcp_capture_lock_name($paypal_order_id);
+        $waited = false;
+        $deadline = time() + 30;
+        do {
+            // INSERT IGNORE: only one request can create the row. add_option()
+            // would overwrite an existing one.
+            $inserted = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, (string) time()));
+            if ($inserted) {
+                $this->angelleye_ppcp_delete_stale_capture_locks();
+                return array('acquired' => true, 'waited' => $waited);
+            }
+            $locked_at = (int) $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name));
+            if ($locked_at > 0 && $locked_at < time() - self::CAPTURE_LOCK_STALE_AFTER) {
+                // Left behind by a request that stopped while capturing.
+                $wpdb->delete($wpdb->options, array('option_name' => $name, 'option_value' => (string) $locked_at));
+                continue;
+            }
+            $waited = true;
+            usleep(500000);
+        } while (time() < $deadline);
+        return array('acquired' => false, 'waited' => true);
+    }
+
+    /**
+     * Deletes capture locks of any PayPal order that are older than a capture can
+     * take. They are left when PHP stops in the middle of a capture (fatal error,
+     * killed request) and the lock is never released.
+     */
+    private function angelleye_ppcp_delete_stale_capture_locks() {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+                "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST(option_value AS UNSIGNED) < %d",
+                $wpdb->esc_like('angelleye_ppcp_capture_lock_') . '%',
+                time() - self::CAPTURE_LOCK_STALE_AFTER
+        ));
+    }
+
+    private function angelleye_ppcp_release_capture_lock($paypal_order_id) {
+        global $wpdb;
+        $wpdb->delete($wpdb->options, array('option_name' => $this->angelleye_ppcp_capture_lock_name($paypal_order_id)));
+    }
+
+    /**
+     * The PayPal order, read again from PayPal, when it is captured.
+     *
+     * @param string $paypal_order_id
+     * @return array The order, or an empty array when it is not captured.
+     */
+    private function angelleye_ppcp_get_completed_paypal_order($paypal_order_id) {
+        $details = json_decode(wp_json_encode($this->angelleye_ppcp_get_checkout_details($paypal_order_id)), true);
+        if (is_array($details) && isset($details['status']) && 'COMPLETED' === $details['status'] && !empty($details['purchase_units'][0]['payments']['captures'][0]['id'])) {
+            return $details;
+        }
+        return array();
+    }
+
+    private function angelleye_ppcp_is_paypal_order_completed($paypal_order_id) {
+        return !empty($this->angelleye_ppcp_get_completed_paypal_order($paypal_order_id));
+    }
+
+    private function angelleye_ppcp_is_order_already_captured_error($response) {
+        if (!is_array($response) || empty($response['details']) || !is_array($response['details'])) {
+            return false;
+        }
+        foreach ($response['details'] as $detail) {
+            if (is_array($detail) && isset($detail['issue']) && 'ORDER_ALREADY_CAPTURED' === $detail['issue']) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether PayPal answered a capture and refused it. Without an answer (no
+     * connection, timeout) or with a PayPal server error the capture may still
+     * have happened, so a retry has to keep the same request ID.
+     */
+    private function angelleye_ppcp_is_capture_rejected($response) {
+        if (!is_array($response) || empty($response['name'])) {
+            return false;
+        }
+        return !in_array($response['name'], array('CONNECTION_ERROR', 'INTERNAL_SERVER_ERROR', 'SERVICE_UNAVAILABLE'), true);
+    }
+
+    /**
+     * The PayPal-Request-Id for capturing a PayPal order. It stays the same for
+     * repeats of an attempt, so PayPal returns the first result for them instead
+     * of capturing again, and changes after PayPal refused an attempt.
+     *
+     * @param WC_Order $order
+     * @param string   $paypal_order_id
+     * @return string
+     */
+    private function angelleye_ppcp_capture_request_id($order, $paypal_order_id) {
+        $attempts = $order instanceof WC_Order ? $order->get_meta('_angelleye_ppcp_capture_attempts') : array();
+        $attempt = is_array($attempts) && isset($attempts[$paypal_order_id]) ? (int) $attempts[$paypal_order_id] : 0;
+        return 'angelleye-pfw-capture-' . $paypal_order_id . '-' . $attempt;
+    }
+
+    private function angelleye_ppcp_next_capture_attempt($order, $paypal_order_id) {
+        if (!$order instanceof WC_Order) {
+            return;
+        }
+        $attempts = $order->get_meta('_angelleye_ppcp_capture_attempts');
+        if (!is_array($attempts)) {
+            $attempts = array();
+        }
+        $attempts[$paypal_order_id] = (isset($attempts[$paypal_order_id]) ? (int) $attempts[$paypal_order_id] : 0) + 1;
+        $order->update_meta_data('_angelleye_ppcp_capture_attempts', $attempts);
+        $order->save_meta_data();
     }
 
 	/**
