@@ -390,6 +390,37 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
         return ob_get_clean();
     }
 
+    /**
+     * Runs the Google Pay 3D Secure check (see
+     * AngellEYE_PayPal_PPCP_Front_Action::angelleye_ppcp_google_pay_liability_shift()).
+     *
+     * @param WC_Order $order
+     * @param string   $paypal_order_id
+     * @return array|null The failure result to return from process_payment(), or null to continue.
+     */
+    protected function angelleye_ppcp_google_pay_liability_shift_failure($order, $paypal_order_id) {
+        if (!class_exists('AngellEYE_PayPal_PPCP_Front_Action')) {
+            include_once PAYPAL_FOR_WOOCOMMERCE_PLUGIN_DIR . '/ppcp-gateway/class-angelleye-paypal-ppcp-front-action.php';
+        }
+        $front_action = AngellEYE_PayPal_PPCP_Front_Action::instance();
+        if (!$front_action->angelleye_ppcp_is_google_pay_payment($order)) {
+            return null;
+        }
+        $result = $front_action->angelleye_ppcp_google_pay_liability_shift($order, $paypal_order_id);
+        if ($result === $front_action->procceed) {
+            return null;
+        }
+        AngellEye_Session_Manager::clear();
+        if (ob_get_length()) {
+            ob_end_clean();
+        }
+        $front_action->angelleye_ppcp_add_liability_shift_notice($result);
+        return array(
+            'result' => 'failure',
+            'redirect' => wc_get_checkout_url(),
+        );
+    }
+
     public function process_payment($woo_order_id) {
         try {
             $order = wc_get_order($woo_order_id);
@@ -473,6 +504,12 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
                     exit();
                 } elseif (!empty($angelleye_ppcp_paypal_order_id)) {
                     $order = wc_get_order($woo_order_id);
+                    // Google Pay from the Blocks checkout, the review page and the product /
+                    // cart buttons (direct capture): check 3D Secure before taking the payment.
+                    $google_pay_failure = $this->angelleye_ppcp_google_pay_liability_shift_failure($order, $angelleye_ppcp_paypal_order_id);
+                    if (!empty($google_pay_failure)) {
+                        return $google_pay_failure;
+                    }
                     if ($this->paymentaction === 'capture') {
                         $is_success = $this->payment_request->angelleye_ppcp_order_capture_request($woo_order_id);
                     } else {

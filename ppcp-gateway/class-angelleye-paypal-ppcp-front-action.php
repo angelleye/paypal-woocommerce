@@ -700,7 +700,11 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                     }
                 }
                 $liability_shift_result = 1;
-                if ($this->advanced_card_payments) {
+                if ($this->angelleye_ppcp_is_google_pay_payment($order)) {
+                    // Google Pay runs 3D Secure without Advanced Card Payments, and needs
+                    // the order as it is after the challenge.
+                    $liability_shift_result = $this->angelleye_ppcp_google_pay_liability_shift($order, $angelleye_ppcp_paypal_order_id);
+                } elseif ($this->advanced_card_payments) {
                     $api_response = AngellEye_Session_Manager::get('paypal_transaction_details');
                     if (empty($api_response)) {
                         $api_response = $this->payment_request->angelleye_ppcp_get_checkout_details($angelleye_ppcp_paypal_order_id);
@@ -994,10 +998,11 @@ class AngellEYE_PayPal_PPCP_Front_Action {
     public function angelleye_ppcp_liability_shift($order, $response_object) {
         if (!empty($response_object)) {
             $response = json_decode(json_encode($response_object), true);
-            if (!empty($response['payment_source']['card']['authentication_result']['liability_shift'])) {
-                $LiabilityShift = isset($response['payment_source']['card']['authentication_result']['liability_shift']) ? strtoupper($response['payment_source']['card']['authentication_result']['liability_shift']) : '';
-                $EnrollmentStatus = isset($response['payment_source']['card']['authentication_result']['three_d_secure']['enrollment_status']) ? strtoupper($response['payment_source']['card']['authentication_result']['three_d_secure']['enrollment_status']) : '';
-                $AuthenticationResult = isset($response['payment_source']['card']['authentication_result']['three_d_secure']['authentication_status']) ? strtoupper($response['payment_source']['card']['authentication_result']['three_d_secure']['authentication_status']) : '';
+            $authentication_result = $this->angelleye_ppcp_get_authentication_result($response);
+            if (!empty($authentication_result['liability_shift'])) {
+                $LiabilityShift = strtoupper($authentication_result['liability_shift']);
+                $EnrollmentStatus = isset($authentication_result['three_d_secure']['enrollment_status']) ? strtoupper($authentication_result['three_d_secure']['enrollment_status']) : '';
+                $AuthenticationResult = isset($authentication_result['three_d_secure']['authentication_status']) ? strtoupper($authentication_result['three_d_secure']['authentication_status']) : '';
                 $liability_shift_order_note = __('3D Secure response', 'paypal-for-woocommerce');
                 $liability_shift_order_note .= "\n";
                 $liability_shift_order_note .= 'Liability Shift : ' . angelleye_ppcp_readable($LiabilityShift);
@@ -1044,6 +1049,79 @@ class AngellEYE_PayPal_PPCP_Front_Action {
             }
         }
         return $this->retry;
+    }
+
+    /**
+     * The 3D Secure result of a card-based PayPal order: payment_source.card for
+     * card fields, payment_source.google_pay.card for Google Pay and
+     * payment_source.apple_pay.card for Apple Pay.
+     *
+     * @param array $response PayPal order, decoded as an array.
+     * @return array authentication_result, or an empty array.
+     */
+    public function angelleye_ppcp_get_authentication_result($response) {
+        $payment_source = isset($response['payment_source']) && is_array($response['payment_source']) ? $response['payment_source'] : array();
+        $candidates = array(
+            $payment_source['card']['authentication_result'] ?? null,
+            $payment_source['google_pay']['card']['authentication_result'] ?? null,
+            $payment_source['apple_pay']['card']['authentication_result'] ?? null,
+        );
+        foreach ($candidates as $authentication_result) {
+            if (is_array($authentication_result) && !empty($authentication_result)) {
+                return $authentication_result;
+            }
+        }
+        return array();
+    }
+
+    /**
+     * Whether the payment being captured is a Google Pay payment.
+     *
+     * @param WC_Order|false|null $order
+     * @return bool
+     */
+    public function angelleye_ppcp_is_google_pay_payment($order = null) {
+        if ($order instanceof WC_Order && 'angelleye_ppcp_google_pay' === $order->get_payment_method()) {
+            return true;
+        }
+        return 'google_pay' === AngellEye_Session_Manager::get('used_payment_method');
+    }
+
+    /**
+     * The 3D Secure check for a Google Pay payment, before it is captured or
+     * authorized. The order is read from PayPal again: the copy in the session
+     * was saved before the buyer completed the 3D Secure challenge
+     * (initiatePayerAction), so it does not have the result.
+     *
+     * @param WC_Order $order
+     * @param string   $paypal_order_id
+     * @return int $this->procceed, $this->reject or $this->retry.
+     */
+    public function angelleye_ppcp_google_pay_liability_shift($order, $paypal_order_id) {
+        $details = $this->payment_request->angelleye_ppcp_get_checkout_details($paypal_order_id);
+        $result = $this->angelleye_ppcp_liability_shift($order, $details);
+        if ($result !== $this->procceed && $order instanceof WC_Order) {
+            $order->add_order_note(sprintf(
+                $result === $this->reject
+                    ? __('Google Pay payment not taken: the card issuer did not verify the payment with 3D Secure (PayPal order %s).', 'paypal-for-woocommerce')
+                    : __('Google Pay payment not taken: the 3D Secure result could not be confirmed, the buyer was asked to try again (PayPal order %s).', 'paypal-for-woocommerce'),
+                $paypal_order_id
+            ));
+        }
+        return $result;
+    }
+
+    /**
+     * Adds the checkout error for a 3D Secure result that stops the payment.
+     *
+     * @param int $result $this->reject or $this->retry.
+     */
+    public function angelleye_ppcp_add_liability_shift_notice($result) {
+        if ($result === $this->reject) {
+            wc_add_notice(__('Your card issuer could not verify this payment. Please try again or use a different card.', 'paypal-for-woocommerce'), 'error');
+        } elseif ($result === $this->retry) {
+            wc_add_notice(__('We could not verify your card. Please try again.', 'paypal-for-woocommerce'), 'error');
+        }
     }
 
     public function angelleye_ppcp_create_woo_order() {
