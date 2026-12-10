@@ -4,6 +4,8 @@ class GooglePayCheckoutButton {
     static isConfigLoading;
     static configPromise;
     static googlePayObject;
+    // The answer for the Google Pay payment that is running, if any.
+    static paymentInProgress = null;
     static baseRequest = {
         apiVersion: 2,
         apiVersionMinor: 0,
@@ -178,7 +180,18 @@ class GooglePayCheckoutButton {
         // let thisObj = this;
         console.log('onPaymentAuthorized', additionalData, paymentData);
 
-        return new Promise( (resolve, reject) => {
+        // One payment at a time: a repeated callback while a payment is running
+        // gets that payment's answer instead of creating and capturing another
+        // PayPal order. Cleared when the payment fails, which with 3D Secure can
+        // be after the sheet has been answered. After a successful payment it
+        // stays set while the page goes to the order received page.
+        if (GooglePayCheckoutButton.paymentInProgress) {
+            console.log('onPaymentAuthorized: a payment is already in progress');
+            angelleyeJsErrorLogger.addToLog(additionalData.thisObject.errorLogId, 'Google Pay: repeated payment callback ignored, a payment is already in progress');
+            return GooglePayCheckoutButton.paymentInProgress;
+        }
+
+        let answer = new Promise( (resolve, reject) => {
             if (!additionalData.thisObject.blockHandlers) {
                 angelleyeOrder.showProcessingSpinner();
             }
@@ -200,6 +213,7 @@ class GooglePayCheckoutButton {
                     }
                 })
                 .catch(function (error) {
+                    GooglePayCheckoutButton.paymentInProgress = null;
                     let errorMessage = additionalData.thisObject.parseErrorMessage(error);
                     angelleyeOrder.hideProcessingSpinner();
                     // processPayment() has already shown its own failures.
@@ -222,6 +236,8 @@ class GooglePayCheckoutButton {
                     });
                 });
         });
+        GooglePayCheckoutButton.paymentInProgress = answer;
+        return answer;
     }
 
     onPaymentDataChanged(additionalData, intermediatePaymentData) {
