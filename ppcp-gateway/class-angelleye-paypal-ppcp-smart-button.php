@@ -2250,10 +2250,10 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
         if (strpos((string) $subscription->get_payment_method(), 'angelleye_ppcp') !== 0) {
             return $payment_method_to_display;
         }
-        $card_label = $this->angelleye_ppcp_get_subscription_card_label($subscription);
-        if (!empty($card_label)) {
-            /* translators: 1: payment method title, 2: card label, e.g. "Visa ending in 1234" */
-            $payment_method_to_display = sprintf(__('%1$s (%2$s)', 'paypal-for-woocommerce'), $payment_method_to_display, $card_label);
+        $token_label = $this->angelleye_ppcp_get_subscription_payment_token_label($subscription);
+        if (!empty($token_label)) {
+            /* translators: 1: payment method title, 2: saved payment method, e.g. "Visa ending in 1234" or a PayPal email */
+            $payment_method_to_display = sprintf(__('%1$s (%2$s)', 'paypal-for-woocommerce'), $payment_method_to_display, $token_label);
         }
         return $payment_method_to_display;
     }
@@ -2284,12 +2284,22 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
     }
 
     /**
-     * "Visa ending in 1234" for the saved card a subscription renews with, or '' when the
-     * subscription does not use a saved card (PayPal / Venmo vaults have no card digits).
+     * Identify the saved payment method a subscription renews with: "Visa ending in 1234"
+     * for a card, or the PayPal account email for a PayPal vault. Returns '' when the
+     * subscription has no matching saved token or nothing identifying is stored on it.
      */
-    public function angelleye_ppcp_get_subscription_card_label($subscription) {
+    public function angelleye_ppcp_get_subscription_payment_token_label($subscription) {
         $token = angelleye_ppcp_get_subscription_payment_token($subscription);
         if (!$token instanceof WC_Payment_Token_CC) {
+            return '';
+        }
+        // PayPal vaults store the payer's email in card_type; their "last4" is the end of the vault ID.
+        $account_email = (string) $token->get_card_type();
+        if (is_email($account_email)) {
+            return strtolower($account_email);
+        }
+        $token_source = get_metadata('payment_token', $token->get_id(), '_angelleye_ppcp_used_payment_method', true);
+        if (in_array($token_source, array('paypal', 'venmo'), true)) {
             return '';
         }
         $last4 = (string) $token->get_last4();
