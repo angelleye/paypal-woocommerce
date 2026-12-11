@@ -1044,6 +1044,33 @@ if (!function_exists('angelleye_ppcp_is_apple_pay_recurring_token')) {
 
 }
 
+if (!function_exists('angelleye_ppcp_get_subscription_payment_token')) {
+
+    /**
+     * Find the customer's saved WC_Payment_Token that a subscription renews with.
+     *
+     * Only the subscription owner's tokens are searched, and only for the given gateway
+     * when one is passed. Returns null when the subscription's vault ID is not one of them.
+     */
+    function angelleye_ppcp_get_subscription_payment_token($subscription, $gateway_id = '') {
+        if (!is_a($subscription, 'WC_Order')) {
+            return null;
+        }
+        $vault_id = $subscription->get_meta('_payment_tokens_id', true);
+        $customer_id = (int) $subscription->get_customer_id();
+        if (empty($vault_id) || $customer_id <= 0) {
+            return null;
+        }
+        foreach (WC_Payment_Tokens::get_customer_tokens($customer_id, $gateway_id) as $token) {
+            if ($token->get_token() === $vault_id) {
+                return $token;
+            }
+        }
+        return null;
+    }
+
+}
+
 if (!function_exists('angelleye_ppcp_get_token_id_by_token')) {
 
     function angelleye_ppcp_get_token_id_by_token($token_id) {

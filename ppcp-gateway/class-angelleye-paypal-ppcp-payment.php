@@ -5192,7 +5192,7 @@ class AngellEYE_PayPal_PPCP_Payment {
                         }
                         $token->set_token($this->api_response['id']);
                         $token->set_gateway_id($order->get_payment_method());
-                        $token->set_card_type('PayPal Vault');
+                        $token->set_card_type($email_address);
                         $token->set_last4(substr($this->api_response['id'], -4));
                         $token->set_expiry_month(date('m'));
                         $token->set_expiry_year(date('Y', strtotime('+20 years')));
