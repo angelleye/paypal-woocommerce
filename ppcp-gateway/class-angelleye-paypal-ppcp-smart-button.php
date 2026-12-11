@@ -414,6 +414,7 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
         add_filter('woocommerce_locate_template', array($this, 'angelleye_ppcp_woocommerce_locate_template'), 11, 3);
         add_filter('woocommerce_payment_methods_list_item', array($this, 'angelleye_ppcp_woocommerce_payment_methods_list_item'), 10, 2);
         add_filter('woocommerce_subscription_payment_method_to_display', array($this, 'angelleye_ppcp_woocommerce_subscription_payment_method_to_display'), 10, 2);
+        add_filter('woocommerce_payment_gateway_get_saved_payment_method_option_html', array($this, 'angelleye_ppcp_preselect_subscription_payment_token'), 10, 3);
         add_action('wp', array($this, 'angelleye_ppcp_delete_payment_method_action'), 9);
         add_action('woocommerce_checkout_init', array($this, 'angelleye_ppcp_plugins_loaded'), 99);
         add_action('woocommerce_valid_order_statuses_for_payment_complete', array($this, 'angelleye_ppcp_woocommerce_valid_order_statuses_for_payment_complete'), 10, 2);
@@ -2244,9 +2245,59 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
     public function angelleye_ppcp_woocommerce_subscription_payment_method_to_display($payment_method_to_display, $subscription) {
         $angelleye_ppcp_used_payment_method = $subscription->get_meta('_angelleye_ppcp_used_payment_method', true);
         if (!empty($angelleye_ppcp_used_payment_method)) {
-            return angelleye_ppcp_get_payment_method_title($angelleye_ppcp_used_payment_method);
+            $payment_method_to_display = angelleye_ppcp_get_payment_method_title($angelleye_ppcp_used_payment_method);
+        }
+        if (strpos((string) $subscription->get_payment_method(), 'angelleye_ppcp') !== 0) {
+            return $payment_method_to_display;
+        }
+        $card_label = $this->angelleye_ppcp_get_subscription_card_label($subscription);
+        if (!empty($card_label)) {
+            /* translators: 1: payment method title, 2: card label, e.g. "Visa ending in 1234" */
+            $payment_method_to_display = sprintf(__('%1$s (%2$s)', 'paypal-for-woocommerce'), $payment_method_to_display, $card_label);
         }
         return $payment_method_to_display;
+    }
+
+    /**
+     * On the subscription "Change payment" page, pre-select the saved card the subscription
+     * renews with instead of the customer's default card. Falls back to WooCommerce's default
+     * selection when the subscription's vault ID is not one of this gateway's saved tokens.
+     */
+    public function angelleye_ppcp_preselect_subscription_payment_token($html, $token, $gateway) {
+        if (!is_object($gateway) || strpos((string) $gateway->id, 'angelleye_ppcp') !== 0 || angelleye_ppcp_is_subs_change_payment() !== true) {
+            return $html;
+        }
+        $subscription_id = isset($_GET['change_payment_method']) ? absint(wp_unslash($_GET['change_payment_method'])) : 0;
+        $subscription = ($subscription_id > 0 && function_exists('wcs_get_subscription')) ? wcs_get_subscription($subscription_id) : false;
+        if (!$subscription || (int) $subscription->get_customer_id() !== get_current_user_id()) {
+            return $html;
+        }
+        $current_token = angelleye_ppcp_get_subscription_payment_token($subscription, $gateway->id);
+        if (!$current_token) {
+            return $html;
+        }
+        $html = str_replace(" checked='checked'", '', $html);
+        if ((int) $current_token->get_id() === (int) $token->get_id()) {
+            $html = str_replace('class="woocommerce-SavedPaymentMethods-tokenInput"', 'class="woocommerce-SavedPaymentMethods-tokenInput" checked=\'checked\'', $html);
+        }
+        return $html;
+    }
+
+    /**
+     * "Visa ending in 1234" for the saved card a subscription renews with, or '' when the
+     * subscription does not use a saved card (PayPal / Venmo vaults have no card digits).
+     */
+    public function angelleye_ppcp_get_subscription_card_label($subscription) {
+        $token = angelleye_ppcp_get_subscription_payment_token($subscription);
+        if (!$token instanceof WC_Payment_Token_CC) {
+            return '';
+        }
+        $last4 = (string) $token->get_last4();
+        if (!preg_match('/^\d{4}$/', $last4)) {
+            return '';
+        }
+        /* translators: 1: credit card type, 2: last 4 digits */
+        return sprintf(__('%1$s ending in %2$s', 'paypal-for-woocommerce'), wc_get_credit_card_type_label($token->get_card_type()), $last4);
     }
 
     public function angelleye_ppcp_delete_payment_method_action() {

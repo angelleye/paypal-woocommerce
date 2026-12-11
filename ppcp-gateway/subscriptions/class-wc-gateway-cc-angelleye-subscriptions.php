@@ -12,7 +12,9 @@ class WC_Gateway_CC_AngellEYE_Subscriptions extends WC_Gateway_CC_AngellEYE {
             if (!has_action('woocommerce_scheduled_subscription_payment_angelleye_ppcp_cc', array($this, 'scheduled_subscription_payment'))) {
                 add_action('woocommerce_scheduled_subscription_payment_angelleye_ppcp_cc', array($this, 'scheduled_subscription_payment'), 10, 2);
             }
-            //add_filter('woocommerce_subscription_payment_meta', array($this, 'add_subscription_payment_meta'), 10, 2);
+            // Lets WooCommerce Subscriptions copy the saved card to the customer's other subscriptions
+            // ("update all subscriptions") and show it on the admin subscription screen.
+            add_filter('woocommerce_subscription_payment_meta', array($this, 'add_subscription_payment_meta'), 10, 2);
             //add_filter('woocommerce_subscription_validate_payment_meta', array($this, 'validate_subscription_payment_meta'), 10, 3);
             add_action('wcs_resubscribe_order_created', array($this, 'delete_resubscribe_meta'), 10);
             add_action('woocommerce_subscription_failing_payment_method_updated_angelleye_ppcp_cc', array($this, 'update_failing_payment_method'), 10, 2);
@@ -81,7 +83,11 @@ class WC_Gateway_CC_AngellEYE_Subscriptions extends WC_Gateway_CC_AngellEYE {
                 '_payment_tokens_id' => array(
                     'value' => $subscription->get_meta('_payment_tokens_id'),
                     'label' => 'Payment Tokens ID',
-                )
+                ),
+                '_angelleye_ppcp_used_payment_method' => array(
+                    'value' => $subscription->get_meta('_angelleye_ppcp_used_payment_method', true),
+                    'label' => 'Payment Source',
+                ),
             )
         );
         return $payment_meta;
