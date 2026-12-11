@@ -1436,7 +1436,8 @@ class AngellEYE_PayPal_PPCP_Payment {
      * - An order that already has the capture for this PayPal order is not
      *   captured again (a repeated request, e.g. a second wallet callback).
      * - Only one request at a time captures a PayPal order. A request that had
-     *   to wait checks PayPal first and stops if the other one captured it.
+     *   to wait stops if the other one completed the order; otherwise it sends
+     *   the capture without the PATCH and completes the order from the answer.
      * - The PayPal-Request-Id is the same for repeats of the same attempt, so
      *   PayPal answers a repeat with the first result instead of a new capture.
      * - ORDER_ALREADY_CAPTURED completes the order with the existing capture.
@@ -1463,9 +1464,21 @@ class AngellEYE_PayPal_PPCP_Payment {
                 return false;
             }
             try {
-                if ($lock['waited'] && $this->angelleye_ppcp_is_paypal_order_completed($paypal_order_id)) {
-                    $this->api_log->log(sprintf('Capture was not sent for order #%1$s: PayPal order %2$s was captured by a concurrent request.', $woo_order_id, $paypal_order_id));
-                    return true;
+                if ($lock['waited']) {
+                    // The request that held the lock normally completes the order
+                    // before releasing it. Check the order as it is now.
+                    if ($this->angelleye_ppcp_is_order_captured($this->angelleye_ppcp_get_uncached_order($woo_order_id), $paypal_order_id)) {
+                        $this->api_log->log(sprintf('Capture was not sent for order #%1$s: PayPal order %2$s was captured by a concurrent request.', $woo_order_id, $paypal_order_id));
+                        return true;
+                    }
+                    // Not completed here: the other request stopped before saving the
+                    // order, or it captured for another order with this PayPal order.
+                    // Send the capture anyway. PayPal does not capture twice: it returns
+                    // the earlier result for the same request ID, or ORDER_ALREADY_CAPTURED,
+                    // and the order is completed with that capture (or held when the
+                    // capture is already recorded on another order). No PATCH: the other
+                    // request already sent it, and PayPal refuses it on a captured order.
+                    $need_to_update_order = false;
                 }
                 return $this->angelleye_ppcp_send_order_capture_request($woo_order_id, $need_to_update_order, $paypal_order_id);
             } finally {
@@ -1761,6 +1774,35 @@ class AngellEYE_PayPal_PPCP_Payment {
         return in_array(strtoupper((string) $order->get_meta('_payment_status')), array('COMPLETED', 'PENDING'), true);
     }
 
+    /**
+     * The order as saved in the database now. wc_get_order() can return the copy
+     * cached earlier in this request, which misses what another request saved
+     * meanwhile (e.g. the request that held the capture lock).
+     *
+     * @param int $woo_order_id
+     * @return WC_Order|false
+     */
+    private function angelleye_ppcp_get_uncached_order($woo_order_id) {
+        $woo_order_id = (int) $woo_order_id;
+        try {
+            clean_post_cache($woo_order_id);
+            if (is_callable(array('WC_Order', 'generate_meta_cache_key'))) {
+                // Order meta, cached by WC_Data with either order storage.
+                wp_cache_delete(WC_Order::generate_meta_cache_key($woo_order_id, 'orders'), 'orders');
+            }
+            if (function_exists('wc_get_container') && class_exists('Automattic\WooCommerce\Caches\OrderCache')) {
+                wc_get_container()->get('Automattic\WooCommerce\Caches\OrderCache')->remove($woo_order_id);
+            }
+            $data_store = WC_Data_Store::load('order');
+            if (is_callable(array($data_store, 'clear_cached_data'))) {
+                $data_store->clear_cached_data(array($woo_order_id));
+            }
+        } catch (Throwable $ex) {
+            $this->api_log->log('Order #' . $woo_order_id . ' cache was not cleared: ' . $ex->getMessage(), 'error');
+        }
+        return wc_get_order($woo_order_id);
+    }
+
     private function angelleye_ppcp_capture_lock_name($paypal_order_id) {
         return 'angelleye_ppcp_capture_lock_' . preg_replace('/[^A-Za-z0-9]/', '', (string) $paypal_order_id);
     }
@@ -1829,10 +1871,6 @@ class AngellEYE_PayPal_PPCP_Payment {
             return $details;
         }
         return array();
-    }
-
-    private function angelleye_ppcp_is_paypal_order_completed($paypal_order_id) {
-        return !empty($this->angelleye_ppcp_get_completed_paypal_order($paypal_order_id));
     }
 
     private function angelleye_ppcp_is_order_already_captured_error($response) {
