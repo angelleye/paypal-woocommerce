@@ -3,8 +3,8 @@ Contributors: angelleye, angelleyesupport, Umangvaghela
 Donate link: https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=SG9SQU2GBXJNA
 Tags: woocommerce, paypal, express checkout, payments pro, angelleye, payflow, dodirectpayment, apple pay, google play, braintree, payments advanced, rest, credit cards, credit card payments, payments, payment
 Requires at least: 5.8
-Tested up to: 7.1
-Stable tag: 4.6.19
+Tested up to: 7.2
+Stable tag: 4.6.20
 License: GPLv3
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -126,6 +126,20 @@ Automatic updates should work great for you.  As always, though, we recommend ba
 * If you are unsure, you may need to [contact PayPal](https://www.paypal.com/us/webapps/helpcenter/helphub/home/) and request the information.  Just let them know you need to enable a Payments Pro plugin on your website, but you're unsure whether you should use Website Payments Pro 3.0(DoDirectPayment) or Payments Pro 2.0 (PayFlow).  They can confirm which one you need to use.
 
 == Changelog ==
+
+= 4.6.20 - 12.12.2026 =
+* Feature - Added the save card option, saved cards and 3D Secure to the Advanced Credit Card gateway on the Checkout block. ([2293](https://github.com/angelleye/paypal-woocommerce/issues/2293))
+* Feature - Added 3D Secure support for saved payment methods on the Advanced Credit Card gateway. Saved card payments at checkout are now sent as customer-initiated, so card issuers that require 3D Secure no longer decline them. ([2289](https://github.com/angelleye/paypal-woocommerce/issues/2289))
+* Tweak - Google Pay now checks the 3D Secure result before taking the payment. ([2297](https://github.com/angelleye/paypal-woocommerce/issues/2297))
+* Tweak - The Google Pay sheet now waits for the payment result and shows an error if the payment fails, instead of closing as if it succeeded. ([2298](https://github.com/angelleye/paypal-woocommerce/issues/2298))
+* Tweak - Prevented a PayPal order from being captured twice when the payment request is repeated. ([2299](https://github.com/angelleye/paypal-woocommerce/issues/2299))
+* Fix - Resolved Advanced Credit Card payments failing with an empty PayPal order ID. The customer now sees a clear error instead. ([2287](https://github.com/angelleye/paypal-woocommerce/issues/2287))
+* Fix - After a declined card payment, the order no longer stays linked to the declined PayPal order, so the customer can retry the payment on the same order. ([2290](https://github.com/angelleye/paypal-woocommerce/issues/2290))
+* Fix - Fixed orders staying in Pending payment with no transaction ID when a repeated payment request found the PayPal order already captured. ([2309](https://github.com/angelleye/paypal-woocommerce/issues/2309))
+* Fix - Retrying Google Pay from the open sheet on the Checkout block no longer creates a duplicate order. ([2302](https://github.com/angelleye/paypal-woocommerce/issues/2302))
+* Fix - On sites not using HPOS, a returning PayPal payment is now matched to the right unpaid order. ([2296](https://github.com/angelleye/paypal-woocommerce/issues/2296))
+* Fix - Subscription Change payment now pre-selects the subscription's own saved card, "Update all my subscriptions" copies the new card to the other subscriptions, and View Subscription shows the card brand and last 4, or the PayPal account email. ([2311](https://github.com/angelleye/paypal-woocommerce/issues/2311))
+* Tweak - Hardened security.
 
 = 4.6.19 - 11.30.2026 =
 * Fix - Google Pay now supports 3D Secure. When the card issuer requires verification, the Google Pay sheet closes and the bank's 3D Secure check opens on the page, instead of the payment timing out or the page loading indefinitely. Failed or cancelled checks now show an error. ([2277](https://github.com/angelleye/paypal-woocommerce/pull/2277))
