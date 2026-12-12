@@ -3043,6 +3043,7 @@ class WC_Gateway_PayPal_Express_AngellEYE extends WC_Payment_Gateway {
                             if (is_wp_error($order_id)) {
                                 throw new Exception($order_id->get_error_message());
                             }
+                            angelleye_set_session('order_awaiting_payment', absint($order_id));
 
                             /** Creating Order Object for fresh created order */
                             $order = wc_get_order($order_id);
@@ -3103,6 +3104,7 @@ class WC_Gateway_PayPal_Express_AngellEYE extends WC_Payment_Gateway {
                             if (is_wp_error($order_id)) {
                                 throw new Exception($order_id->get_error_message());
                             }
+                            angelleye_set_session('order_awaiting_payment', absint($order_id));
 
                             /** Creating Order Object for fresh created order */
                             $order = wc_get_order($order_id);

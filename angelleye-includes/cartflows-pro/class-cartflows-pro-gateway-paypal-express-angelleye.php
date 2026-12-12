@@ -640,8 +640,9 @@ class Cartflows_Pro_Gateway_Paypal_Express_Angelleye extends Cartflows_Pro_Paypa
                     if (1 == $express_checkout_details_response['BILLINGAGREEMENTACCEPTEDSTATUS']) {
 
                         $order = wc_get_order($order_id);
+                        $order_key = isset($_GET['order_key']) ? sanitize_text_field(wp_unslash($_GET['order_key'])) : '';
 
-                        if (is_null($order)) {
+                        if (!$order || $order_key === '' || !hash_equals($order->get_order_key(), $order_key)) {
                             throw new Exception(__('Unable to find order for PayPal billing agreement.', 'paypal-for-woocommerce'));
                         }
 
@@ -825,6 +826,11 @@ class Cartflows_Pro_Gateway_Paypal_Express_Angelleye extends Cartflows_Pro_Paypa
         $input_qty = isset($_GET['input_qty']) ? intval($_GET['input_qty']) : '';
 
         $order = wc_get_order($order_id);
+
+        if (!$order || $order_key === '' || !hash_equals($order->get_order_key(), $order_key)) {
+            wp_safe_redirect(wc_get_cart_url());
+            exit;
+        }
 
         switch ($_GET['action']) {
 

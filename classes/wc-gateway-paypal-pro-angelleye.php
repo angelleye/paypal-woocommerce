@@ -958,6 +958,7 @@ class WC_Gateway_PayPal_Pro_AngellEYE extends WC_Payment_Gateway_CC {
                 $this->log('ASCUrl: ' . $this->get_centinel_value("ACSUrl"));
                 $this->log('PaReq: ' . $this->get_centinel_value("Payload"));
 
+                angelleye_set_session('angelleye_3ds_order_id', absint($order_id));
                 return array(
                     'result' => 'success',
                     'redirect' => add_query_arg(array('acs' => $order_id), untrailingslashit(WC()->api_request_url('WC_Gateway_PayPal_Pro_AngellEYE', is_ssl())))
@@ -977,8 +978,13 @@ class WC_Gateway_PayPal_Pro_AngellEYE extends WC_Payment_Gateway_CC {
      * Auth 3dsecure
      */
     public function handle_3dsecure() {
+        $requested_order_id = !empty($_GET['acs']) ? absint(wp_unslash($_GET['acs'])) : (!empty($_POST['MD']) ? absint(wp_unslash($_POST['MD'])) : 0);
+        if (!$this->is_valid_3dsecure_request($requested_order_id)) {
+            wp_safe_redirect(wc_get_cart_url());
+            exit;
+        }
         if (!empty($_GET['acs'])) {
-            $order_id = wc_clean($_GET['acs']);
+            $order_id = $requested_order_id;
             $acsurl = angelleye_get_session('Centinel_ACSUrl');
             $payload = angelleye_get_session('Centinel_Payload');
             ?>
@@ -1478,7 +1484,26 @@ class WC_Gateway_PayPal_Pro_AngellEYE extends WC_Payment_Gateway_CC {
      * @access public
      * @return void
      */
+    /**
+     * The 3D Secure callback only runs for an enabled gateway, for the order
+     * this visitor sent to 3D Secure, while that order still needs payment.
+     *
+     * @param int $order_id
+     * @return bool
+     */
+    private function is_valid_3dsecure_request($order_id) {
+        if ('yes' !== $this->enabled || !$this->enable_3dsecure || $order_id <= 0) {
+            return false;
+        }
+        if (absint(angelleye_get_session('angelleye_3ds_order_id')) !== $order_id) {
+            return false;
+        }
+        $order = wc_get_order($order_id);
+        return $order && $order->get_payment_method() === $this->id && $order->needs_payment();
+    }
+
     function clear_centinel_session() {
+        angelleye_set_session('angelleye_3ds_order_id', null);
         angelleye_set_session('Centinel_ErrorNo', null);
         angelleye_set_session('Centinel_ErrorDesc', null);
         angelleye_set_session('Centinel_TransactionId', null);
