@@ -303,6 +303,28 @@ class WC_Gateway_PayPal_Express_Request_AngellEYE {
         }
     }
 
+    /**
+     * Whether the order can be paid in this visitor's checkout: it still needs
+     * payment and is the order awaiting payment in this session, the order
+     * key matches, or it belongs to the logged-in customer.
+     *
+     * @param WC_Order $order
+     * @return bool
+     */
+    public function angelleye_is_order_for_current_checkout($order) {
+        if (!$order instanceof WC_Order || !$order->needs_payment()) {
+            return false;
+        }
+        if (absint(angelleye_get_session('order_awaiting_payment')) === $order->get_id()) {
+            return true;
+        }
+        if (!empty($_GET['key']) && hash_equals($order->get_order_key(), wc_clean(wp_unslash($_GET['key'])))) {
+            return true;
+        }
+        $customer_id = (int) $order->get_customer_id();
+        return $customer_id > 0 && $customer_id === get_current_user_id();
+    }
+
     public function angelleye_do_express_checkout_payment() {
         try {
             if (!isset($_GET['order_id'])) {
@@ -312,9 +334,10 @@ class WC_Gateway_PayPal_Express_Request_AngellEYE {
             $this->confirm_order_id = absint(wp_unslash($_GET['order_id']));
             do_action('angelleye_save_angelleye_fraudnet', $this->confirm_order_id);
             $order = wc_get_order($this->confirm_order_id);
-            if ($order === false) {
+            if ($order === false || !$this->angelleye_is_order_for_current_checkout($order)) {
                 wc_add_notice(__("Error processing checkout. Please try again. ", 'paypal-for-woocommerce'), 'error');
                 $this->angelleye_redirect();
+                exit;
             }
             if (WC()->cart->needs_shipping()) {
                 $errors = new WP_Error();
