@@ -198,7 +198,7 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
             'VENDOR' => $this->loginid,
             'PARTNER' => $this->resellerid,
             'PWD[' . strlen($this->password) . ']' => $this->password,
-            'ORIGID' => wc_clean($_POST['PNREF']),
+            'ORIGID' => $this->get_posted_pnref(),
             'TENDER' => 'C',
             'TRXTYPE' => 'I'
         );
@@ -220,7 +220,6 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
             'timeout' => 70,
             'user-agent' => 'Woocommerce ' . WC_VERSION,
             'httpversion' => '1.1',
-            'headers' => array('host' => 'www.paypal.com')
         ));
         if (is_wp_error($response)) {
             throw new Exception(__('There was a problem connecting to the payment gateway.', 'paypal-for-woocommerce'));
@@ -235,15 +234,18 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
         $result_data = $inquiry_result_arr;
         $result_data['AMT'] = number_format($order->get_total(), 2, '.', '');
         do_action('angelleye_paypal_response_data', $result_data, $postData, '1', $this->testmode, false, 'paypal_advanced');
-        if ($inquiry_result_arr['RESULT'] == 0 && ( $inquiry_result_arr['RESPMSG'] == 'Approved' || $inquiry_result_arr['RESPMSG'] == 'Verified')) {
+        $inquiry_result = isset($inquiry_result_arr['RESULT']) ? (string) $inquiry_result_arr['RESULT'] : '';
+        $inquiry_message = isset($inquiry_result_arr['RESPMSG']) ? (string) $inquiry_result_arr['RESPMSG'] : '';
+        $original_result = isset($inquiry_result_arr['ORIGRESULT']) ? (string) $inquiry_result_arr['ORIGRESULT'] : '0';
+        $is_approved_message = in_array($inquiry_message, array('Approved', 'Verified'), true) || strpos($inquiry_message, 'Approved:') === 0;
+        if ($inquiry_result === '0' && $original_result === '0' && $is_approved_message) {
             $order->add_order_note(sprintf(__('Received result of Inquiry Transaction for the  (Order: %s) and is successful', 'paypal-for-woocommerce'), $order->get_order_number()));
             return 'Approved';
-        } else if ($inquiry_result_arr['RESULT'] == 0 && ( substr($_REQUEST['RESPMSG'], 0, 9) == 'Approved:' || $inquiry_result_arr['RESPMSG'] == 'Verified')) {
-            return 'Approved';
         } else {
-            $order->add_order_note(sprintf(__('Received result of Inquiry Transaction for the  (Order: %s) and with error:%s', 'paypal-for-woocommerce'), $order->get_order_number(), $inquiry_result_arr['RESPMSG']));
+            $inquiry_message = $inquiry_message !== '' ? $inquiry_message : __('No valid response from the payment gateway.', 'paypal-for-woocommerce');
+            $order->add_order_note(sprintf(__('Received result of Inquiry Transaction for the  (Order: %s) and with error:%s', 'paypal-for-woocommerce'), $order->get_order_number(), esc_html($inquiry_message)));
             if (function_exists('wc_add_notice')) {
-                wc_add_notice(__('Error:', 'paypal-for-woocommerce') . ' "' . $inquiry_result_arr['RESPMSG'] . '"', 'error');
+                wc_add_notice(__('Error:', 'paypal-for-woocommerce') . ' "' . esc_html($inquiry_message) . '"', 'error');
             }
             return 'Error';
         }
@@ -259,8 +261,7 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
      * @return
      */
     private function success_handler($order, $order_id, $silent_post) {
-        $_secure_token = $order->get_meta( '_secure_token', true);
-        if (!empty($_REQUEST['SECURETOKEN']) && $_secure_token == $_REQUEST['SECURETOKEN']) {
+        if ($this->is_valid_secure_token($order)) {
             if ($this->debug == 'yes') {
                 $this->log->add('paypal_advanced', __('Relay Response Tokens Match', 'paypal-for-woocommerce'));
             }
@@ -270,13 +271,13 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
             }
             if ($silent_post === false) {
                 $this->redirect_to($order->get_checkout_payment_url(true));
-                exit;
             }
+            exit;
         }
-        $order->add_order_note(sprintf(__('PayPal Advanced payment completed (Order: %s). Transaction number/ID: %s.', 'paypal-for-woocommerce'), $order->get_order_number(), $_POST['PNREF']));
         $inq_result = $this->inquiry_transaction($order, $order_id);
         if ($inq_result == 'Approved') {//if approved
-            $this->save_payment_token($order, wc_clean($_POST['PNREF']));
+            $order->add_order_note(sprintf(__('PayPal Advanced payment completed (Order: %s). Transaction number/ID: %s.', 'paypal-for-woocommerce'), $order->get_order_number(), $this->get_posted_pnref()));
+            $this->save_payment_token($order, $this->get_posted_pnref());
             do_action('before_save_payment_token', $order_id);
             $is_save_payment_method = $order->get_meta( '_is_save_payment_method', true);
             if ($is_save_payment_method == 'yes') {
@@ -285,7 +286,7 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
                 } else {
                     $customer_id = get_current_user_id();
                 }
-                $TRANSACTIONID = wc_clean($_POST['PNREF']);
+                $TRANSACTIONID = $this->get_posted_pnref();
                 $token = new WC_Payment_Token_CC();
                 $token->set_token($TRANSACTIONID);
                 $token->set_gateway_id($this->id);
@@ -303,8 +304,10 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
                     $order->add_order_note('ERROR MESSAGE: ' . __('Invalid or missing payment token fields.', 'paypal-for-woocommerce'));
                 }
             }
-            $order->payment_complete(wc_clean($_POST['PNREF']));
-            WC()->cart->empty_cart();
+            $order->payment_complete($this->get_posted_pnref());
+            if (isset(WC()->cart)) {
+                WC()->cart->empty_cart();
+            }
             $order->add_order_note(sprintf(__('Payment completed for the  (Order: %s)', 'paypal-for-woocommerce'), $order->get_order_number()));
             if ($this->debug == 'yes') {
                 $this->log->add('paypal_advanced', sprintf(__('Payment completed for the  (Order: %s)', 'paypal-for-woocommerce'), $order->get_order_number()));
@@ -386,9 +389,9 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
             $silent_post = false;
         }
         if ($silent_post === true) {
-            $this->add_log(sprintf(__('Silent Relay Response Triggered: %s', 'paypal-for-woocommerce'), print_r(wp_unslash($_REQUEST, true))));
+            $this->add_log(sprintf(__('Silent Relay Response Triggered: %s', 'paypal-for-woocommerce'), print_r(wp_unslash($_REQUEST), true)));
         } else {
-            $this->add_log(sprintf(__('Relay Response Triggered: %s', 'paypal-for-woocommerce'), print_r(wp_unslash($_REQUEST, true))));
+            $this->add_log(sprintf(__('Relay Response Triggered: %s', 'paypal-for-woocommerce'), print_r(wp_unslash($_REQUEST), true)));
         }
         if (!isset($_REQUEST['INVOICE'])) {
             if ($silent_post === false) {
@@ -396,8 +399,22 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
                 exit;
             }
         }
-        $order_id = absint(wp_unslash($_REQUEST['USER1']));
-        $order = wc_get_order($order_id);
+        if (!$this->is_relay_response_allowed()) {
+            $this->add_log(__('Relay Response ignored: PayPal Advanced is not enabled or not configured.', 'paypal-for-woocommerce'));
+            if ($silent_post === false) {
+                wp_redirect(home_url('/'));
+            }
+            exit;
+        }
+        $order_id = isset($_REQUEST['USER1']) ? absint(wp_unslash($_REQUEST['USER1'])) : 0;
+        $order = $order_id > 0 ? wc_get_order($order_id) : false;
+        if (!$order || $order->get_payment_method() !== $this->id) {
+            $this->add_log(sprintf(__('Relay Response ignored: order %s was not placed with PayPal Advanced.', 'paypal-for-woocommerce'), $order_id));
+            if ($silent_post === false) {
+                wp_redirect(home_url('/'));
+            }
+            exit;
+        }
         $status = $order->get_status();
         if ($status == 'processing' || $status == 'completed') {
             if ($this->debug == "yes") {
@@ -406,12 +423,26 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
             if ($silent_post === false) {
                 $this->redirect_to($this->get_return_url($order));
             }
-            if (isset($_REQUEST['cancel_ec_trans']) && $_REQUEST['cancel_ec_trans'] == 'true') {
-                $_REQUEST['RESULT'] = -1;
-            }
+            exit;
         }
-        switch ($_REQUEST['RESULT']) {
-            case 0 :
+        if (isset($_REQUEST['cancel_ec_trans']) && $_REQUEST['cancel_ec_trans'] == 'true') {
+            $_REQUEST['RESULT'] = -1;
+        }
+        $result = isset($_REQUEST['RESULT']) ? (string) wp_unslash($_REQUEST['RESULT']) : '';
+        if ($result !== '-1' && !$this->is_valid_secure_token($order)) {
+            $this->add_log(sprintf(__('Relay Response ignored for order %s: secure token mismatch.', 'paypal-for-woocommerce'), $order->get_order_number()));
+            if ($silent_post === false) {
+                $this->redirect_to($order->get_checkout_payment_url(true));
+            }
+            exit;
+        }
+        if ($result !== '-1' && !$order->needs_payment()) {
+            exit;
+        }
+        $_REQUEST['RESPMSG'] = isset($_REQUEST['RESPMSG']) ? (string) wp_unslash($_REQUEST['RESPMSG']) : '';
+        $_POST['RESPMSG'] = $_REQUEST['RESPMSG'];
+        switch ($result) {
+            case '0':
                 if ($_REQUEST['RESPMSG'] == 'Approved' || $_REQUEST['RESPMSG'] == 'Verified') {
                     $this->success_handler($order, $order_id, $silent_post);
                 } else if (substr($_REQUEST['RESPMSG'], 0, 9) == 'Approved:') {
@@ -423,16 +454,46 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
                     $this->error_handler($order, $order_id, $silent_post);
                 }
                 break;
-            case 12:
+            case '12':
                 $this->decline_handler($order, $order_id, $silent_post);
                 break;
-            case -1:
+            case '-1':
                 $this->cancel_handler($order, $order_id);
                 break;
             default:
                 $this->error_handler($order, $order_id, $silent_post);
                 break;
         }
+    }
+
+    /**
+     * The callback only runs for an enabled gateway with API credentials.
+     *
+     * @return bool
+     */
+    private function is_relay_response_allowed() {
+        return $this->is_enabled && !empty($this->loginid) && !empty($this->password);
+    }
+
+    /**
+     * Whether the posted secure token matches the one created for the order.
+     *
+     * @param WC_Order $order
+     * @return bool
+     */
+    private function is_valid_secure_token($order) {
+        $stored = (string) $order->get_meta('_secure_token', true);
+        $posted = isset($_REQUEST['SECURETOKEN']) ? (string) wp_unslash($_REQUEST['SECURETOKEN']) : '';
+        return $stored !== '' && $posted !== '' && hash_equals($stored, $posted);
+    }
+
+    /**
+     * The posted Payflow transaction ID (PNREF), letters and digits only.
+     *
+     * @return string
+     */
+    private function get_posted_pnref() {
+        return isset($_POST['PNREF']) ? preg_replace('/[^A-Za-z0-9]/', '', (string) wp_unslash($_POST['PNREF'])) : '';
     }
 
     /**
@@ -581,7 +642,6 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
                 'timeout' => 70,
                 'user-agent' => 'WooCommerce ' . WC_VERSION,
                 'httpversion' => '1.1',
-                'headers' => array('host' => 'www.paypal.com')
             ));
             if (is_wp_error($response)) {
                 throw new Exception($response->get_error_message());
@@ -1064,7 +1124,6 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
             'timeout' => 70,
             'user-agent' => 'Woocommerce ' . WC_VERSION,
             'httpversion' => '1.1',
-            'headers' => array('host' => 'www.paypal.com')
         ));
         if (is_wp_error($response)) {
             throw new Exception(__('There was a problem connecting to the payment gateway.', 'paypal-for-woocommerce'));
@@ -1289,7 +1348,6 @@ class WC_Gateway_PayPal_Advanced_AngellEYE extends WC_Payment_Gateway {
                 'timeout' => 70,
                 'user-agent' => 'WooCommerce ' . WC_VERSION,
                 'httpversion' => '1.1',
-                'headers' => array('host' => 'www.paypal.com')
             ));
             if (is_wp_error($response)) {
                 throw new Exception($response->get_error_message());
