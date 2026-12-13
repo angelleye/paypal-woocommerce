@@ -91,8 +91,18 @@ if (class_exists('WC_Checkout')) {
              * @var AngellEYE_PayPal_PPCP_Smart_Button $smart_button
              */
             $smart_button = AngellEYE_PayPal_PPCP_Smart_Button::instance();
+            // When this runs inside WooCommerce's own checkout validation, the
+            // checkout hooks have already run; otherwise run them here, so
+            // checks added by the store and other plugins apply to this order too.
+            $is_validated = doing_action('woocommerce_after_checkout_validation');
+            if (!$is_validated) {
+                do_action('woocommerce_checkout_process');
+            }
             $posted_data = $smart_button->angelleye_ppcp_prepare_order_data($this->get_posted_data());
             $this->update_session($posted_data);
+            if (!$is_validated) {
+                do_action('woocommerce_after_checkout_validation', $posted_data, $errors);
+            }
 
             foreach ($errors->errors as $code => $messages) {
                 $data = $errors->get_error_data($code);

@@ -1802,13 +1802,14 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
         $shipping_address = angelleye_ppcp_get_mapped_shipping_address($this->checkout_details);
         $billing_address = angelleye_ppcp_get_mapped_billing_address($this->checkout_details, !$this->set_billing_address);
         $order_data['terms'] = 1;
-        $order_data['createaccount'] = 0;
+        // An account is created only when the store allows it at checkout.
+        $order_data['createaccount'] = (!is_user_logged_in() && WC()->checkout()->is_registration_enabled() && !empty($_POST['createaccount'])) ? 1 : 0;
         $order_data['ship_to_different_address'] = 0;
         $order_data['shipping_method'] = '';
 
         // merge post data with the transaction details data during the cc_capture api call
         if (isset($_POST)) {
-            $look_for_keys_post = ['createaccount', 'terms',
+            $look_for_keys_post = ['terms',
                 'wc-angelleye_ppcp_cc-new-payment-method', 'wc-angelleye_ppcp_cc-payment-token',
                 'wc-angelleye_ppcp-new-payment-method', 'wc-angelleye_ppcp-payment-token',
                 'wc-angelleye_ppcp_apple_pay-new-payment-method', 'wc-angelleye_ppcp_apple_pay-payment-token',
