@@ -2895,7 +2895,8 @@ class WC_Gateway_PayPal_Express_AngellEYE extends WC_Payment_Gateway {
         try {
             $data = wc_clean($_POST);
             $customer_id = apply_filters('woocommerce_checkout_customer_id', get_current_user_id());
-            if (!is_user_logged_in() && ( WC()->checkout()->is_registration_required() || !empty($data['createaccount']) )) {
+            // An account is created only when the store requires or allows it at checkout.
+            if (!is_user_logged_in() && ( WC()->checkout()->is_registration_required() || ( WC()->checkout()->is_registration_enabled() && !empty($data['createaccount']) ) )) {
                 $username = !empty($data['account_username']) ? $data['account_username'] : '';
                 $password = !empty($data['account_password']) ? $data['account_password'] : '';
                 $customer_id = wc_create_new_customer(
