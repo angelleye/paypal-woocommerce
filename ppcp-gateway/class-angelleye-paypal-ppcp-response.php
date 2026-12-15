@@ -117,7 +117,43 @@ class AngellEYE_PayPal_PPCP_Response {
         }
     }
 
+    /**
+     * Copy of request / response data that is safe to write to the log: the
+     * structure and the fields support needs stay, credentials and card data do not.
+     *
+     * @param mixed      $data
+     * @param string|int $key The key $data was found under.
+     * @return mixed
+     */
+    public function angelleye_ppcp_redact_log_data($data, $key = '') {
+        $name = is_string($key) ? str_replace(array('-', '_'), '', strtolower($key)) : '';
+        if (in_array($name, array('setcookie', 'cookie', 'cookies', 'authorization', 'proxyauthorization', 'paypalauthassertion', 'idtoken', 'clienttoken', 'accesstoken', 'refreshtoken', 'authorizationfingerprint', 'clientsecret', 'securitycode', 'cvv', 'cvv2', 'cvc', 'cryptogram', 'nonce', 'sellernonce', 'password'), true)) {
+            return empty($data) ? $data : '[redacted]';
+        }
+        if (is_object($data)) {
+            $data = json_decode(wp_json_encode($data), true);
+        }
+        if (is_array($data)) {
+            foreach ($data as $child_key => $value) {
+                $data[$child_key] = $this->angelleye_ppcp_redact_log_data($value, $child_key);
+            }
+            return $data;
+        }
+        if ('number' === $name && is_scalar($data)) {
+            // Full card number: keep the last 4 digits.
+            $digits = preg_replace('/\D/', '', (string) $data);
+            return strlen($digits) >= 12 ? '[redacted] ' . substr($digits, -4) : $data;
+        }
+        if (is_string($data)) {
+            // Headers and form fields that arrive as plain text lines.
+            $data = preg_replace('/^(\s*(?:set-cookie|cookie|authorization|proxy-authorization|paypal-auth-assertion)\s*:).*$/im', '$1 [redacted]', $data);
+            $data = preg_replace('/\b((?:id|client|access|refresh)_token|client_secret)=[^&\s]+/i', '$1=[redacted]', $data);
+        }
+        return $data;
+    }
+
     public function angelleye_ppcp_format_data($data) {
+        $data = $this->angelleye_ppcp_redact_log_data($data);
         if ($this->log_format === 'json') {
             return wp_json_encode($data);
         }
@@ -142,10 +178,11 @@ class AngellEYE_PayPal_PPCP_Response {
         } elseif (!empty($request['body']) && is_array($request['body'])) {
             $this->api_log->log('Request Body: ' . $this->angelleye_ppcp_format_data($request['body']));
         } elseif (isset($request['body']) && !empty($request['body']) && is_string($request['body'])) {
-            if ($this->log_format === 'detailed') {
-                $this->api_log->log('Request Body: ' . wc_print_r(json_decode($request['body'], true), true));
+            $request_body = json_decode($request['body'], true);
+            if (is_array($request_body)) {
+                $this->api_log->log('Request Body: ' . $this->angelleye_ppcp_format_data($request_body));
             } else {
-                $this->api_log->log('Request Body: ' . $request['body']);
+                $this->api_log->log('Request Body: ' . $this->angelleye_ppcp_redact_log_data($request['body']));
             }
         }
         if (!empty($response_body['requestId'])) {
