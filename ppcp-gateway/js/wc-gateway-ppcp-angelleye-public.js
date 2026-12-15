@@ -39,13 +39,14 @@ function initSmartButtons() {
 
     if ($(document.body).hasClass('woocommerce-order-pay')) {
         $('#order_review').on('submit', function (event) {
-            if (angelleyeOrder.isCardFieldEligible() === true && !isZeroCart()) {
-                event.preventDefault();
+            // Every gateway submits this form, so only handle our own card payments.
+            if (angelleyeOrder.isCCPaymentMethodSelected() && angelleyeOrder.isCardFieldEligible() === true && !isZeroCart()) {
                 if ($('input[name="wc-angelleye_ppcp_cc-payment-token"]').length) {
                     if ('new' !== $('input[name="wc-angelleye_ppcp_cc-payment-token"]:checked').val()) {
                         return true;
                     }
                 }
+                event.preventDefault();
                 if ($(checkoutSelector).is('.paypal_cc_submiting')) {
                     return false;
                 } else {

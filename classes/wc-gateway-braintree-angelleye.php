@@ -709,7 +709,7 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                         var $form = $( 'form.checkout, form#order_review, form#add_payment_method' );
                         var checkout_form = document.querySelector('form.checkout, form#order_review, form#add_payment_method')
                         var ccForm = $('form.checkout, #order_review, form#add_payment_method');
-                        var unique_form_for_validation = $('form.checkout, form#add_payment_method' );
+                        var unique_form_for_validation = $('form.checkout, form#order_review, form#add_payment_method' );
                         var clientToken = "<?php echo $clientToken; ?>";
                         braintree.dropin.create({
                             authorization: clientToken,
@@ -780,6 +780,12 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                                     },
                                     <?php } ?>
                                   }, function (err, payload) {
+                                    // payload is undefined when the card could not be tokenized.
+                                    if (err || !payload) {
+                                        $('.is_submit, .braintree-token, .braintree-device-data').remove();
+                                        show_braintree_checkout_error((err || {}).message || '<?php echo esc_js(__('Please choose a payment method and enter your payment details.', 'paypal-for-woocommerce')); ?>');
+                                        return false;
+                                    }
                                     <?php if($this->threed_secure_enabled === true) { ?>
                                     if (!payload.liabilityShifted && payload.type == 'CreditCard') {
                                         if( typeof dropinInstance !== 'undefined') {
@@ -801,20 +807,12 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                                         return false;
                                     }
                                     <?php } ?>
-                                    if (payload) {
-                                        ccForm.append('<input type="hidden" class="is_submit" name="is_submit" value="yes"/>');
-                                        $('.braintree-token', ccForm).remove();
-                                        ccForm.append('<input type="hidden" class="braintree-token" name="braintree_token" value="' + payload.nonce + '"/>');
-                                        ccForm.append("<input type='hidden' class='braintree-device-data' id='device_data' name='device_data' value=" + payload.deviceData + ">");
-                                        $form.submit();
-                                        $('form.checkout').triggerHandler("checkout_place_order");
-                                    }
-                                    if(err) {
-                                        show_braintree_checkout_error(err.message ? err.message : '<?php echo esc_js(__('Please choose a payment method and enter your payment details.', 'paypal-for-woocommerce')); ?>');
-                                        $('.is_submit').remove();
-                                        $form.unblock();
-                                        return false;
-                                    }
+                                    ccForm.append('<input type="hidden" class="is_submit" name="is_submit" value="yes"/>');
+                                    $('.braintree-token', ccForm).remove();
+                                    ccForm.append('<input type="hidden" class="braintree-token" name="braintree_token" value="' + payload.nonce + '"/>');
+                                    ccForm.append("<input type='hidden' class='braintree-device-data' id='device_data' name='device_data' value=" + payload.deviceData + ">");
+                                    $form.submit();
+                                    $('form.checkout').triggerHandler("checkout_place_order");
                                 });
                             }
                             });
@@ -883,6 +881,10 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                                  return braintreeFormHandler();
                             });
                             function braintreeFormHandler() {
+                                // Another gateway is selected, let it submit the form.
+                                if (!$('#payment_method_braintree').is(':checked')) {
+                                    return true;
+                                }
                                 if(is_angelleye_braintree_selected()) {
                                 } else {
                                     return false;
@@ -908,7 +910,7 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                             var closeFrame = document.getElementById('text-close');
                             var ccForm = $('form.checkout, #order_review, form#add_payment_method');
                             var clientToken = "<?php echo $clientToken; ?>";
-                            var unique_form_for_validation = $('form.checkout, form#add_payment_method');
+                            var unique_form_for_validation = $('form.checkout, form#order_review, form#add_payment_method');
                             var components = {
                                 client: null,
                                 threeDSecure: null,
@@ -1032,12 +1034,17 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                                 components.threeDSecure.cancelVerifyCard(removeFrame());
                             });
                             $(checkout_form).off('submit.angelleyeBraintreeHostedNative').on('submit.angelleyeBraintreeHostedNative', function (event) {
+                                // Another gateway is selected, let it submit the form.
+                                if (!$('#payment_method_braintree').is(':checked')) {
+                                    return true;
+                                }
                                 if(is_angelleye_braintree_selected()) {
                                 } else {
                                     return false;
                                 }
+                               // A saved card needs no tokenization.
                                if($("input:radio[name='wc-braintree-payment-token']").is(":checked") && $("input[name='wc-braintree-payment-token']:checked").val() != 'new') {
-                                    return false;
+                                    return true;
                                 }
 
                                 if ( $('.is_submit').length > 0) {
