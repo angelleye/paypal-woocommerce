@@ -1397,6 +1397,13 @@ const angelleyeOrder = {
             angelleyeOrder.removeError();
             angelleyeOrder.showError('<li>' + (message || localizedMessages.general_error_message) + '</li>');
         };
+        // WooCommerce only does this after updated_checkout or wc-credit-card-form-init, and neither fires on this page.
+        const toggleCardFields = () => {
+            const selectedToken = jQuery(`${formSelector} input[name="${tokenInputName}"]:checked`).val();
+            jQuery('#wc-angelleye_ppcp_cc-cc-form').toggle(typeof selectedToken === 'undefined' || selectedToken === 'new');
+        };
+        jQuery(formSelector).off('change.angelleyeChangePayment').on('change.angelleyeChangePayment', `input[name="${tokenInputName}"]`, toggleCardFields);
+        toggleCardFields();
         const postForResult = (url) => fetch(url, {method: 'POST', credentials: 'same-origin'}).then((response) => response.json());
 
         // Bound before the SDK loads, so a new card is never submitted without a saved token.
