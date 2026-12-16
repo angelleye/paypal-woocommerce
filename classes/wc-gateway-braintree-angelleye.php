@@ -1076,7 +1076,8 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                                                             r.push(js_variable.card_exp_date_invalid)
                                                     }
                                         }
-                                        var woocommerce_error = r.length ? r.join("<br/>") : '';
+                                        // Other errors, like a failed connection, have no field message.
+                                        var woocommerce_error = r.length ? r.join("<br/>") : (err.message || '<?php echo esc_js(__('Please choose a payment method and enter your payment details.', 'paypal-for-woocommerce')); ?>');
                                         unique_form_for_validation.prepend('<ul class="woocommerce-error"><li>' + woocommerce_error + '</li></ul>');
                                         move_to_error();
                                         return;
