@@ -793,7 +793,9 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
             // This script is only required for the payment processing
             wp_register_script($this->angelleye_ppcp_plugin_name, PAYPAL_FOR_WOOCOMMERCE_ASSET_URL . 'ppcp-gateway/js/wc-gateway-ppcp-angelleye-public' . $this->minified_version . '.js', array($ae_script_loader_handle, 'angelleye_ppcp-common-functions'), $script_versions, true);
         }
-        if (is_add_payment_method_page()) {
+        // New cards on the subscription "Change payment" page are saved the same way as on "Add payment method".
+        $is_change_payment_card_page = angelleye_ppcp_is_subs_change_payment() === true && $this->advanced_card_payments;
+        if (is_add_payment_method_page() || $is_change_payment_card_page) {
             wp_register_script($this->angelleye_ppcp_plugin_name . '-add-payment-method', PAYPAL_FOR_WOOCOMMERCE_ASSET_URL . 'ppcp-gateway/js/wc-gateway-ppcp-add-payment-method' . $this->minified_version . '.js', [$ae_script_loader_handle], $script_versions, true);
         }
 
@@ -823,7 +825,7 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
         if ($this->enable_google_pay) {
             $components[] = 'googlepay';
         }
-        if (is_add_payment_method_page()) {
+        if (is_add_payment_method_page() || ($is_change_payment_card_page && !in_array('card-fields', $components, true))) {
             $components[] = 'card-fields';
         }
         if (!empty($components)) {
@@ -870,6 +872,7 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
             'page' => $page,
             'is_pre_checkout_offer' => $pre_checkout_offer,
             'is_pay_page' => $is_pay_page,
+            'is_subs_change_payment' => angelleye_ppcp_is_subs_change_payment() ? 'yes' : 'no',
             'checkout_url' => add_query_arg(array('utm_nooverride' => '1'), wc_get_checkout_url()),
             'handle_js_errors' => add_query_arg(array('angelleye_ppcp_action' => 'handle_js_errors', 'utm_nooverride' => '1'), untrailingslashit(WC()->api_request_url('AngellEYE_PayPal_PPCP_Front_Action'))),
             // Lets the JS error listener report only errors from our own scripts.
@@ -927,6 +930,9 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
             'update_cart_oncancel' => add_query_arg(array('angelleye_ppcp_action' => 'update_cart_oncancel', 'utm_nooverride' => '1',), untrailingslashit(WC()->api_request_url('AngellEYE_PayPal_PPCP_Front_Action'))),
             'angelleye_ppcp_cc_setup_tokens' => add_query_arg(array('angelleye_ppcp_action' => 'angelleye_ppcp_cc_setup_tokens', 'utm_nooverride' => '1', 'security' => wp_create_nonce('angelleye_ppcp_cc_setup_tokens')), untrailingslashit(WC()->api_request_url('AngellEYE_PayPal_PPCP_Front_Action'))),
             'advanced_credit_card_create_payment_token' => add_query_arg(array('angelleye_ppcp_action' => 'advanced_credit_card_create_payment_token', 'utm_nooverride' => '1', 'customer_id' => get_current_user_id()), untrailingslashit(WC()->api_request_url('AngellEYE_PayPal_PPCP_Front_Action'))),
+            // Same two steps for a new card on the subscription "Change payment" page; these answer with JSON instead of a redirect.
+            'change_payment_setup_token' => add_query_arg(array('angelleye_ppcp_action' => 'angelleye_ppcp_cc_setup_tokens', 'utm_nooverride' => '1', 'from' => 'change_payment', 'security' => wp_create_nonce('angelleye_ppcp_cc_setup_tokens')), untrailingslashit(WC()->api_request_url('AngellEYE_PayPal_PPCP_Front_Action'))),
+            'change_payment_create_token' => add_query_arg(array('angelleye_ppcp_action' => 'advanced_credit_card_create_payment_token', 'utm_nooverride' => '1', 'from' => 'change_payment', 'security' => wp_create_nonce('angelleye_ppcp_change_payment_token')), untrailingslashit(WC()->api_request_url('AngellEYE_PayPal_PPCP_Front_Action'))),
             'constants' => [
                 'approval_token_id' => APPROVAL_TOKEN_ID_PARAM_NAME
             ],
@@ -1545,7 +1551,7 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
                     }
                 }
             }
-            if (!is_add_payment_method_page() && $this->enable_tokenized_payments && is_user_logged_in()) {
+            if (!is_add_payment_method_page() && !angelleye_ppcp_is_subs_change_payment() && $this->enable_tokenized_payments && is_user_logged_in()) {
                 $clientToken = $this->payment_request->angelleye_ppcp_get_generate_id_token();
                 if (!empty($clientToken)) {
                     $attributes['data-user-id-token'] = $clientToken;

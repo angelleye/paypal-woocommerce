@@ -341,6 +341,8 @@ class WC_Gateway_CC_AngellEYE extends WC_Payment_Gateway_CC {
                     $this->saved_payment_methods();
                 }
                 $this->form();
+                wp_enqueue_script('angelleye_ppcp-add-payment-method');
+                echo '<div id="payments-sdk__contingency-lightbox"></div>';
             } elseif (is_checkout() || is_checkout_pay_page()) {
                 if (angelleye_ppcp_get_order_total() > 0) {
                     if (count($this->get_tokens()) > 0) {
