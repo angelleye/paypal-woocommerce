@@ -106,6 +106,20 @@ final class AngellEYE_PPCP_CC_Block extends AbstractPaymentMethodType {
         return ['angelleye_ppcp_cc-blocks-integration'];
     }
 
+    /**
+     * Report the gateway's own features. The parent class only returns
+     * 'products', and Blocks hides a payment method that lacks a feature the
+     * cart requires, such as 'subscriptions'.
+     *
+     * @return string[]
+     */
+    public function get_supported_features() {
+        if (!$this->gateway) {
+            return parent::get_supported_features();
+        }
+        return array_values(array_filter($this->gateway->supports, array($this->gateway, 'supports')));
+    }
+
     public function get_payment_method_data() {
         // Same rules as the classic checkout (WC_Gateway_CC_AngellEYE::payment_fields()):
         // saved cards are listed whenever the gateway supports tokenization; the
