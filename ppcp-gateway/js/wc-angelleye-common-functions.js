@@ -659,7 +659,9 @@ const angelleyeOrder = {
         const normalizedMessage = (message || '').toLowerCase();
         const normalizedIssueCode = (issueCode || '').toLowerCase();
         const genericIssueCodes = ['unprocessable_entity', 'instrument_declined'];
-        const hasGenericMessage = normalizedMessage === 'unprocessable_entity' || normalizedMessage === 'instrument_declined' || normalizedMessage.indexOf('returned status 422') > -1;
+        const hasGenericMessage = normalizedMessage === 'unprocessable_entity' || normalizedMessage === 'instrument_declined' || normalizedMessage.indexOf('returned status 422') > -1
+                // PayPal refused the card while saving it; the SDK only reports this code.
+                || normalizedMessage.indexOf('update_vault_setup_token_contingency') > -1;
         const hasGenericIssueCode = genericIssueCodes.indexOf(normalizedIssueCode) > -1;
 
         if (hasGenericMessage || hasGenericIssueCode) {
@@ -1395,7 +1397,9 @@ const angelleyeOrder = {
             angelleyeOrder.hideProcessingSpinner(formSelector);
             // The SDK can report one failure through both onError and submit().
             angelleyeOrder.removeError();
-            angelleyeOrder.showError('<li>' + (message || localizedMessages.general_error_message) + '</li>');
+            message = message || localizedMessages.general_error_message;
+            // parsePayPalSdkError() already returns a list item.
+            angelleyeOrder.showError(message.indexOf('<li>') === 0 ? message : '<li>' + message + '</li>');
         };
         // WooCommerce only does this after updated_checkout or wc-credit-card-form-init, and neither fires on this page.
         const toggleCardFields = () => {
