@@ -1349,6 +1349,11 @@ const angelleyeOrder = {
                     console.error('An error occurred:', error);
                 });
             },
+            // The customer closed the 3D Secure window.
+            onCancel: () => {
+                angelleyeOrder.hideProcessingSpinner(addPaymentMethodForm);
+                angelleyeOrder.showError('<li>' + localizedMessages.google_pay_payer_action_error + '</li>');
+            },
             onError: (error) => {
                 angelleyeOrder.hideProcessingSpinner(addPaymentMethodForm);
                 angelleyeOrder.showError(error);
