@@ -4558,6 +4558,14 @@ class AngellEYE_PayPal_PPCP_Payment {
         }
     }
 
+    /**
+     * Whether a card is being saved from the subscription "Change payment" page. That page stays
+     * open, so it needs the result and error message as JSON instead of a notice and a redirect.
+     */
+    private function angelleye_ppcp_is_change_payment_card_request() {
+        return isset($_GET['from']) && 'change_payment' === wc_clean(wp_unslash($_GET['from']));
+    }
+
     public function angelleye_ppcp_advanced_credit_card_setup_tokens() {
         try {
             $body_request = array();
@@ -4614,6 +4622,9 @@ class AngellEYE_PayPal_PPCP_Payment {
                     'request' => 'setup_tokens'
                 );
                 $error_message = $this->angelleye_ppcp_get_readable_message($this->api_response, $error_email_notification_param);
+                if ($this->angelleye_ppcp_is_change_payment_card_request()) {
+                    wp_send_json(array('result' => 'failure', 'message' => $error_message));
+                }
                 wc_add_notice($error_message, 'error');
                 wp_send_json(array(
                     'result' => 'failure',
@@ -4648,7 +4659,9 @@ class AngellEYE_PayPal_PPCP_Payment {
                     if (isset($customer_id) && !empty($customer_id)) {
                         $this->ppcp_payment_token->angelleye_ppcp_add_paypal_generated_customer_id($customer_id, $this->is_sandbox);
                     }
-                    if (angelleye_ppcp_get_token_id_by_token($this->api_response['id']) === '') {
+                    $is_change_payment = $this->angelleye_ppcp_is_change_payment_card_request();
+                    $wc_token_id = angelleye_ppcp_get_token_id_by_token($this->api_response['id']);
+                    if ($wc_token_id === '') {
                         $token = new WC_Payment_Token_CC();
                         $wc_customer_id = get_current_user_id();
                         $token->set_token($this->api_response['id']);
@@ -4678,12 +4691,23 @@ class AngellEYE_PayPal_PPCP_Payment {
                         if ($token->validate()) {
                             $token->save();
                             update_metadata('payment_token', $token->get_id(), '_angelleye_ppcp_used_payment_method', 'card');
-                            wc_add_notice(__('Payment method has been added successfully.', 'woocommerce'));
-                        } else {
+                            $wc_token_id = $token->get_id();
+                            if (!$is_change_payment) {
+                                wc_add_notice(__('Payment method has been added successfully.', 'woocommerce'));
+                            }
+                        } elseif (!$is_change_payment) {
                             wc_add_notice(__('Unable to add payment method to your account.', 'woocommerce'), 'error');
                         }
-                    } else {
+                    } elseif (!$is_change_payment) {
                         wc_add_notice(__('Payment method already exist in your account.', 'woocommerce'), 'notice');
+                    }
+                    if ($is_change_payment) {
+                        // The page submits this token as the selected saved card.
+                        $saved_token = $wc_token_id ? WC_Payment_Tokens::get($wc_token_id) : null;
+                        if ($saved_token && (int) $saved_token->get_user_id() === get_current_user_id()) {
+                            wp_send_json(array('result' => 'success', 'token_id' => $saved_token->get_id()));
+                        }
+                        wp_send_json(array('result' => 'failure', 'message' => __('Unable to change payment method.', 'woocommerce')));
                     }
                     wp_send_json(array(
                         'result' => 'success',
@@ -4696,6 +4720,9 @@ class AngellEYE_PayPal_PPCP_Payment {
                         'request' => 'create_payment_token'
                     );
                     $error_message = $this->angelleye_ppcp_get_readable_message($this->api_response, $error_email_notification_param);
+                    if ($this->angelleye_ppcp_is_change_payment_card_request()) {
+                        wp_send_json(array('result' => 'failure', 'message' => $error_message));
+                    }
                     wc_add_notice($error_message, 'error');
                     wc_add_notice(__('Unable to add payment method to your account.', 'woocommerce'), 'error');
                     wp_send_json(array(

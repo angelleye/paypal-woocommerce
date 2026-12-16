@@ -548,6 +548,9 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                     if (!is_user_logged_in()) {
                         wp_send_json(['result' => 'failure', 'redirect' => wc_get_page_permalink('myaccount')], 403);
                     }
+                    if ('change_payment' === wc_clean(wp_unslash($_GET['from'] ?? '')) && !wp_verify_nonce(wc_clean(wp_unslash($_GET['security'] ?? '')), 'angelleye_ppcp_change_payment_token')) {
+                        wp_send_json(['result' => 'failure'], 403);
+                    }
                     $this->payment_request->angelleye_ppcp_advanced_credit_card_create_payment_token();
                     exit();
                 case "advanced_credit_card_create_payment_token_free_signup_with_free_trial":
@@ -590,7 +593,7 @@ class AngellEYE_PayPal_PPCP_Front_Action {
                     wp_send_json(['status' => false]);
                     exit();
                 case "angelleye_ppcp_cc_setup_tokens":
-                    // Only used on My Account > Add payment method, so a guest call is never valid.
+                    // Only used on My Account > Add payment method and subscription Change payment, so a guest call is never valid.
                     if (!is_user_logged_in() || !wp_verify_nonce(wc_clean(wp_unslash($_GET['security'] ?? '')), 'angelleye_ppcp_cc_setup_tokens')) {
                         wp_send_json(['result' => 'failure'], 403);
                     }

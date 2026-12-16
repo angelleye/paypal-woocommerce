@@ -1379,6 +1379,146 @@ const angelleyeOrder = {
             }
         });
     },
+    // Subscription "Change payment" page: a new card is saved to the customer's
+    // account first, then the form is submitted with that saved card selected.
+    // WooCommerce Subscriptions updates the subscription only on that submit, so
+    // a declined or cancelled card leaves the subscription unchanged.
+    changeSubscriptionPaymentCard: () => {
+        const formSelector = angelleyeOrder.getCheckoutSelectorCss();
+        const tokenInputName = 'wc-angelleye_ppcp_cc-payment-token';
+        let cardFields = null;
+        let isSubmitting = false;
+        let isCardDisabled = false;
+
+        const showCardError = (message) => {
+            isSubmitting = false;
+            angelleyeOrder.hideProcessingSpinner(formSelector);
+            // The SDK can report one failure through both onError and submit().
+            angelleyeOrder.removeError();
+            angelleyeOrder.showError('<li>' + (message || localizedMessages.general_error_message) + '</li>');
+        };
+        const postForResult = (url) => fetch(url, {method: 'POST', credentials: 'same-origin'}).then((response) => response.json());
+
+        // Bound before the SDK loads, so a new card is never submitted without a saved token.
+        jQuery(formSelector).off('submit.angelleyeChangePayment').on('submit.angelleyeChangePayment', (event) => {
+            if (!angelleyeOrder.isCCPaymentMethodSelected() || angelleyeOrder.isSavedPaymentMethodSelected()) {
+                return;
+            }
+            event.preventDefault();
+            if (isSubmitting) {
+                return;
+            }
+            angelleyeOrder.removeError();
+            if (!cardFields) {
+                showCardError();
+                return;
+            }
+            if (isCardDisabled) {
+                showCardError(localizedMessages.card_not_supported);
+                return;
+            }
+            isSubmitting = true;
+            angelleyeOrder.showProcessingSpinner(formSelector);
+            cardFields.getState().then((state) => {
+                if (!state.isFormValid) {
+                    showCardError(localizedMessages.fields_not_valid);
+                    return;
+                }
+                return cardFields.submit();
+            }).catch((error) => {
+                console.error('change_payment_submit_error:', error);
+                // Already reported by onError or onCancel.
+                if (isSubmitting) {
+                    showCardError(angelleyeOrder.parsePayPalSdkError(error));
+                }
+            });
+        });
+
+        // Customers paying another way don't need to hear about it; submitting a new card shows it too.
+        const onLoadFailed = () => {
+            if (angelleyeOrder.isCCPaymentMethodSelected() && !angelleyeOrder.isSavedPaymentMethodSelected()) {
+                showCardError();
+            }
+        };
+        const renderCardFields = () => {
+            if (typeof angelleye_paypal_sdk === 'undefined' || typeof angelleye_paypal_sdk.CardFields === 'undefined') {
+                onLoadFailed();
+                return;
+            }
+            const styleProps = angelleye_ppcp_manager.card_style_props;
+            let setupTokenError = '';
+            const fields = angelleye_paypal_sdk.CardFields({
+                createVaultSetupToken: async () => {
+                    setupTokenError = '';
+                    const result = await postForResult(angelleye_ppcp_manager.change_payment_setup_token);
+                    if (!result.id) {
+                        setupTokenError = result.message || localizedMessages.general_error_message;
+                        throw new Error(setupTokenError);
+                    }
+                    return result.id;
+                },
+                onApprove: async (data) => {
+                    try {
+                        const result = await postForResult(pfwUrlHelper.setQueryParam(angelleyeOrder.getConstantValue('approval_token_id'), data.vaultSetupToken, angelleye_ppcp_manager.change_payment_create_token));
+                        if (result.result !== 'success' || !result.token_id) {
+                            showCardError(result.message);
+                            return;
+                        }
+                        const form = jQuery(formSelector);
+                        form.find(`input[name="${tokenInputName}"]`).prop('disabled', true);
+                        form.append(jQuery('<input>', {type: 'hidden', name: tokenInputName, value: result.token_id}));
+                        // Native submit: the card is saved, so skip the handler above.
+                        HTMLFormElement.prototype.submit.call(form[0]);
+                    } catch (error) {
+                        console.error('change_payment_save_card_error:', error);
+                        showCardError();
+                    }
+                },
+                onCancel: () => {
+                    showCardError(localizedMessages.google_pay_payer_action_error);
+                },
+                onError: (error) => {
+                    console.error('change_payment_card_error:', error);
+                    showCardError(setupTokenError || angelleyeOrder.parsePayPalSdkError(error));
+                },
+                style: {
+                    'input': {
+                        'font-size': styleProps.font_size,
+                        'color': styleProps.color,
+                        'font-weight': styleProps.font_weight,
+                        'font-style': styleProps.font_style,
+                        'padding': styleProps.padding
+                    }
+                },
+                inputEvents: {
+                    onChange: (data) => {
+                        if (!data.cards || data.cards.length === 0) {
+                            return;
+                        }
+                        const cardName = data.cards[0].type.replace('master-card', 'mastercard')
+                                .replace('american-express', 'amex')
+                                .replace('diners-club', 'dinersclub')
+                                .replace('-', '');
+                        isCardDisabled = jQuery.inArray(cardName, angelleye_ppcp_manager.disable_cards) !== -1;
+                        jQuery('#angelleye_ppcp_cc-card-number').removeClass().addClass(isCardDisabled ? 'ppcp-invalid-cart' : cardName);
+                    }
+                }
+            });
+            if (!fields.isEligible()) {
+                jQuery('.payment_method_angelleye_ppcp_cc').hide();
+                return;
+            }
+            fields.NumberField().render('#angelleye_ppcp_cc-card-number');
+            fields.ExpiryField().render('#angelleye_ppcp_cc-card-expiry');
+            fields.CVVField().render('#angelleye_ppcp_cc-card-cvc');
+            cardFields = fields;
+        };
+
+        angelleyeLoadPayPalScript({
+            url: angelleye_ppcp_manager.paypal_sdk_url,
+            script_attributes: angelleye_ppcp_manager.paypal_sdk_attributes
+        }, renderCardFields, onLoadFailed);
+    },
     queuedEvents: {},
     addEventsForCallback: (eventType, event, data) => {
         angelleyeOrder.queuedEvents[eventType] = {event, data};
