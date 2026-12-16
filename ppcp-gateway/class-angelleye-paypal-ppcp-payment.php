@@ -4566,6 +4566,40 @@ class AngellEYE_PayPal_PPCP_Payment {
         return isset($_GET['from']) && 'change_payment' === wc_clean(wp_unslash($_GET['from']));
     }
 
+    /**
+     * Checks the 3D Secure result of a setup token before its card is saved. The card fields report
+     * approval even when 3D Secure failed, so the result has to be read from PayPal. Uses the same
+     * liability shift rules as the checkout.
+     *
+     * @param string $setup_token_id
+     * @return string Error message for the customer, or '' when the card can be saved.
+     */
+    private function angelleye_ppcp_get_setup_token_verification_error($setup_token_id) {
+        $args = array(
+            'method' => 'GET',
+            'headers' => array('Content-Type' => 'application/json', 'Authorization' => '', 'Paypal-Auth-Assertion' => $this->angelleye_ppcp_paypalauthassertion())
+        );
+        $setup_token = $this->api_request->request($this->setup_tokens_url . '/' . rawurlencode($setup_token_id), $args, 'get_setup_token');
+        $status = is_array($setup_token) && isset($setup_token['status']) ? strtoupper((string) $setup_token['status']) : '';
+        if ('APPROVED' !== $status) {
+            $this->api_log->log(sprintf('Card not saved: 3D Secure is not complete, setup token %1$s is %2$s.', $setup_token_id, $status ? $status : 'unknown'), 'warning');
+            return __('Your card could not be verified. Please try again or use another payment method.', 'paypal-for-woocommerce');
+        }
+        if (!class_exists('AngellEYE_PayPal_PPCP_Front_Action')) {
+            include_once PAYPAL_FOR_WOOCOMMERCE_PLUGIN_DIR . '/ppcp-gateway/class-angelleye-paypal-ppcp-front-action.php';
+        }
+        $front_action = AngellEYE_PayPal_PPCP_Front_Action::instance();
+        $result = $front_action->angelleye_ppcp_liability_shift(null, $setup_token);
+        if ($result === $front_action->procceed) {
+            return '';
+        }
+        $this->api_log->log(sprintf('Card not saved: 3D Secure was not passed for setup token %s.', $setup_token_id), 'warning');
+        if ($result === $front_action->reject) {
+            return __('Your card issuer could not verify this card. Please try again or use a different card.', 'paypal-for-woocommerce');
+        }
+        return __('We could not verify your card. Please try again.', 'paypal-for-woocommerce');
+    }
+
     public function angelleye_ppcp_advanced_credit_card_setup_tokens() {
         try {
             $body_request = array();
@@ -4594,6 +4628,12 @@ class AngellEYE_PayPal_PPCP_Payment {
                     'postal_code' => $postcode,
                     'country_code' => $country
                 );
+            }
+            // Runs 3D Secure as the store's "Contingency for 3D Secure" setting asks. The result is checked
+            // in angelleye_ppcp_get_setup_token_verification_error() before the card is saved.
+            $verification_method = $this->setting_obj->get('3d_secure_contingency', 'SCA_WHEN_REQUIRED');
+            if (in_array($verification_method, array('SCA_WHEN_REQUIRED', 'SCA_ALWAYS'), true)) {
+                $body_request['payment_source']['card']['verification_method'] = $verification_method;
             }
             $body_request['payment_source']['card']['experience_context'] = array(
                 'brand_name' => $this->brand_name,
@@ -4641,6 +4681,20 @@ class AngellEYE_PayPal_PPCP_Payment {
         try {
             $body_request = array();
             if (isset($_GET[APPROVAL_TOKEN_ID_PARAM_NAME])) {
+                $verification_error = $this->angelleye_ppcp_get_setup_token_verification_error(wc_clean(wp_unslash($_GET[APPROVAL_TOKEN_ID_PARAM_NAME])));
+                if ($verification_error !== '') {
+                    if (ob_get_length()) {
+                        ob_end_clean();
+                    }
+                    if ($this->angelleye_ppcp_is_change_payment_card_request()) {
+                        wp_send_json(array('result' => 'failure', 'message' => $verification_error));
+                    }
+                    wc_add_notice($verification_error, 'error');
+                    wp_send_json(array(
+                        'result' => 'failure',
+                        'redirect' => wc_get_account_endpoint_url('payment-methods'),
+                    ));
+                }
                 $body_request['payment_source']['token'] = array(
                     'id' => wc_clean($_GET[APPROVAL_TOKEN_ID_PARAM_NAME]),
                     'type' => 'SETUP_TOKEN'
