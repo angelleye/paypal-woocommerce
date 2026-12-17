@@ -941,7 +941,7 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                             }
 
                             function move_to_error() {
-                                var $form = $('form.checkout, #order_review');
+                                var $form = $('form.checkout, #order_review, form#add_payment_method');
                                 $form.unblock();
                                 var scrollElement           = $( '.woocommerce-error' );
                                 if ( ! scrollElement.length ) {
@@ -1091,7 +1091,8 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
                                     }
                                     <?php if($this->threed_secure_enabled === true) { ?>
                                         components.threeDSecure.verifyCard({
-                                            amount: <?php echo $order_total ?>,
+                                            // A string, because Braintree treats the number 0 as a missing amount.
+                                            amount: '<?php echo $order_total; ?>',
                                             nonce: payload.nonce,
                                             bin: payload.details.bin,
                                             onLookupComplete : function (data, next) {
@@ -2015,6 +2016,7 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
     }
 
     public static function get_posted_variable($variable, $default = '') {
+        $value = $default;
         if($variable === 'braintree_token') {
             if( isset($_POST['braintree_token']) ) {
                 $value = wc_clean($_POST['braintree_token']);
@@ -2034,7 +2036,7 @@ class WC_Gateway_Braintree_AngellEYE extends WC_Payment_Gateway_CC {
             return $value;
         }
 
-
+        return $value;
     }
 
     function get_transaction_url($order) {

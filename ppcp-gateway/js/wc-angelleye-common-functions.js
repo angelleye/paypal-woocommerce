@@ -1369,7 +1369,8 @@ const angelleyeOrder = {
             jQuery('.payment_method_angelleye_ppcp_cc').hide();
         }
 
-        jQuery(addPaymentMethodForm).unbind('submit').on('submit', (event) => {
+        // Namespaced, so the submit handlers of other gateways stay attached.
+        jQuery(addPaymentMethodForm).off('submit.angelleyeAddPaymentMethod').on('submit.angelleyeAddPaymentMethod', (event) => {
             angelleyeOrder.removeError();
             if (angelleyeOrder.isCCPaymentMethodSelected() || angelleyeOrder.isPpcpPaymentMethodSelected()) {
                 angelleyeOrder.showProcessingSpinner(addPaymentMethodForm);
