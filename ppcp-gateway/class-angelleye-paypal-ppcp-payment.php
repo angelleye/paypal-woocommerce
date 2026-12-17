@@ -509,8 +509,13 @@ class AngellEYE_PayPal_PPCP_Payment {
     }
 
     public function isSubscriptionRequired($order = null): bool {
-        if (!empty($order) && class_exists('WC_Subscriptions_Order')) {
-            return WC_Subscriptions_Order::order_contains_subscription($order);
+        if (!empty($order)) {
+            // Without vaulting nothing can be saved for the renewals, so the
+            // order is paid like any other: Apple Pay must not ask for a
+            // recurring token that the PayPal order would not match.
+            return angelleye_ppcp_is_order_subscription($order)
+                    && $this->enable_tokenized_payments === true
+                    && angelleye_ppcp_is_vault_capability_available();
         }
         if (class_exists('WC_Subscriptions_Cart')) {
             return WC_Subscriptions_Cart::cart_contains_subscription();
