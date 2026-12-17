@@ -2246,6 +2246,25 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
             }
             $list['id'] = $payment_token->get_id();
         }
+        return $this->angelleye_ppcp_preselect_subscription_payment_token_in_block($list, $payment_token);
+    }
+
+    /**
+     * The Checkout block selects the saved payment method marked as default. When it is renewing
+     * a subscription, mark the one that subscription uses. Other pages keep the real default.
+     */
+    private function angelleye_ppcp_preselect_subscription_payment_token_in_block($list, $payment_token) {
+        if (!is_checkout()) {
+            return $list;
+        }
+        $subscription = angelleye_ppcp_get_current_subscription();
+        if (!$subscription || strpos((string) $subscription->get_payment_method(), 'angelleye_ppcp') !== 0) {
+            return $list;
+        }
+        $current_token = angelleye_ppcp_get_subscription_payment_token($subscription, $subscription->get_payment_method());
+        if ($current_token) {
+            $list['is_default'] = (int) $current_token->get_id() === (int) $payment_token->get_id();
+        }
         return $list;
     }
 
@@ -2266,17 +2285,17 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
     }
 
     /**
-     * On the subscription "Change payment" page, pre-select the saved card the subscription
-     * renews with instead of the customer's default card. Falls back to WooCommerce's default
-     * selection when the subscription's vault ID is not one of this gateway's saved tokens.
+     * On the subscription "Change payment" page, and on the checkout when it is renewing a
+     * subscription, pre-select the saved card the subscription renews with instead of the
+     * customer's default card. Falls back to WooCommerce's default selection when the
+     * subscription's vault ID is not one of this gateway's saved tokens.
      */
     public function angelleye_ppcp_preselect_subscription_payment_token($html, $token, $gateway) {
-        if (!is_object($gateway) || strpos((string) $gateway->id, 'angelleye_ppcp') !== 0 || angelleye_ppcp_is_subs_change_payment() !== true) {
+        if (!is_object($gateway) || strpos((string) $gateway->id, 'angelleye_ppcp') !== 0) {
             return $html;
         }
-        $subscription_id = isset($_GET['change_payment_method']) ? absint(wp_unslash($_GET['change_payment_method'])) : 0;
-        $subscription = ($subscription_id > 0 && function_exists('wcs_get_subscription')) ? wcs_get_subscription($subscription_id) : false;
-        if (!$subscription || (int) $subscription->get_customer_id() !== get_current_user_id()) {
+        $subscription = angelleye_ppcp_get_current_subscription();
+        if (!$subscription) {
             return $html;
         }
         $current_token = angelleye_ppcp_get_subscription_payment_token($subscription, $gateway->id);
