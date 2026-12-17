@@ -32,7 +32,7 @@ if ($jsonResponse['status']) {
         if (count($jsonResponse['domains'])) {
             foreach ($jsonResponse['domains'] as $domain) { ?>
                 <tr>
-                    <td><?php echo $domain['domain'] ?></td>
+                    <td><?php echo esc_html($domain['domain']) ?></td>
                     <td><a class="angelleye_apple_pay_remove_api_call"
                            href="<?php echo esc_url(AngellEYE_PayPal_PPCP_Apple_Pay_Configurations::getDomainActionUrl('angelleye_remove_apple_pay_domain', ['domain' => $domain['domain']])) ?>"><?php echo __('Delete', 'paypal-for-woocommerce'); ?></a>
                     </td>
@@ -45,5 +45,5 @@ if ($jsonResponse['status']) {
 
     <?php
 } else {
-    echo '<div class="error">'.$jsonResponse['message'].'</div>';
+    echo '<div class="error">' . wp_kses_post($jsonResponse['message']) . '</div>';
 }

@@ -239,8 +239,8 @@ $permalink = get_the_permalink();
                                 ?>
                             </address>
                             <?php
-                            echo!empty(WFACP_Core()->public->billing_details['email']) ? '<p>' . WFACP_Core()->public->billing_details['email'] . '</p>' : '';
-                            echo!empty(WFACP_Core()->public->billing_details['phone']) ? '<p>' . WFACP_Core()->public->billing_details['phone'] . '</p>' : '';
+                            echo!empty(WFACP_Core()->public->billing_details['email']) ? '<p>' . esc_html(WFACP_Core()->public->billing_details['email']) . '</p>' : '';
+                            echo!empty(WFACP_Core()->public->billing_details['phone']) ? '<p>' . esc_html(WFACP_Core()->public->billing_details['phone']) . '</p>' : '';
                             ?>
                         </div>
                         <?php
@@ -269,8 +269,8 @@ $permalink = get_the_permalink();
                             ?>
                         </address>
                         <?php
-                        echo!empty(WFACP_Core()->public->shipping_details['email']) ? '<p class="angelleye-woocommerce-customer-details-email">' . WFACP_Core()->public->shipping_details['email'] . '</p>' : '';
-                        echo!empty(WFACP_Core()->public->shipping_details['phone']) ? '<p class="angelleye-woocommerce-customer-details-phone">' . WFACP_Core()->public->shipping_details['phone'] . '</p>' : '';
+                        echo!empty(WFACP_Core()->public->shipping_details['email']) ? '<p class="angelleye-woocommerce-customer-details-email">' . esc_html(WFACP_Core()->public->shipping_details['email']) . '</p>' : '';
+                        echo!empty(WFACP_Core()->public->shipping_details['phone']) ? '<p class="angelleye-woocommerce-customer-details-phone">' . esc_html(WFACP_Core()->public->shipping_details['phone']) . '</p>' : '';
                         if ($instance->have_shipping_address()) {
                             ?>
                             <a href="#" class="wfacp_edit_address" data-type="shipping"><?php _e('Edit', 'paypal-for-woocommerce'); ?></a>

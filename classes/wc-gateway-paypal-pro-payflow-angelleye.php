@@ -986,7 +986,7 @@ of the user authorized to process transactions. Otherwise, leave this field blan
                 </head>
                 <body>
                     <form name="frmLaunchACS" id="3ds_submit_form" method="POST" action="<?php echo esc_url($acsurl); ?>">
-                        <input type="hidden" name="PaReq" value="<?php echo $payload; ?>">
+                        <input type="hidden" name="PaReq" value="<?php echo esc_attr($payload); ?>">
                         <input type="hidden" name="TermUrl"
                                value="<?php echo esc_attr(WC()->api_request_url('WC_Gateway_PayPal_Pro_PayFlow_AngellEYE', is_ssl())); ?>">
                         <input type="hidden" name="MD" value="<?php echo absint($order_id); ?>">

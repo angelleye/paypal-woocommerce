@@ -170,8 +170,8 @@ class Cartflows_Pro_Gateway_Paypal_Express_Angelleye extends Cartflows_Pro_Paypa
         variation_id: variation_id,
         input_qty: input_qty,
         order_id: <?php echo isset($_GET['wcf-order']) ? intval($_GET['wcf-order']) : 0; ?>,
-        order_key: '<?php echo isset($_GET['wcf-key']) ? sanitize_text_field(wp_unslash($_GET['wcf-key'])) : ''; ?>',
-        session_key: '<?php echo isset($_GET['wcf-sk']) ? sanitize_text_field(wp_unslash($_GET['wcf-sk'])) : ''; ?>',
+        order_key: <?php echo wp_json_encode(isset($_GET['wcf-key']) ? sanitize_text_field(wp_unslash($_GET['wcf-key'])) : '', JSON_HEX_TAG | JSON_HEX_AMP); ?>,
+        session_key: <?php echo wp_json_encode(isset($_GET['wcf-sk']) ? sanitize_text_field(wp_unslash($_GET['wcf-sk'])) : '', JSON_HEX_TAG | JSON_HEX_AMP); ?>,
         action: 'cartflows_front_create_paypal_express_angelleye_checkout_token'
         };
 

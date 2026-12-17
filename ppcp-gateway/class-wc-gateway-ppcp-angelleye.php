@@ -1312,7 +1312,7 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
                 <label for="<?php echo esc_attr($field_key); ?>"><?php echo wp_kses_post($data['title']); ?> <?php echo $this->get_tooltip_html($data); ?></label>
             </th>
             <td class="forminp">
-                <input name="<?php echo $key ?>" type="text" value="<?php echo $field_value; ?>" class="angelleye_color_picker <?php echo $data['class'] ?? '' ?>" data-default-color="<?php echo $data['default'] ?>" />
+                <input name="<?php echo $key ?>" type="text" value="<?php echo esc_attr($field_value); ?>" class="angelleye_color_picker <?php echo $data['class'] ?? '' ?>" data-default-color="<?php echo $data['default'] ?>" />
             </td>
         </tr>
         <?php

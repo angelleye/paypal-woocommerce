@@ -376,10 +376,11 @@ if (!class_exists('AngellEYE_Gateway_Paypal')) {
             $this->pp_settings['enabled'] = isset($this->pp_settings['enabled']) ? $this->pp_settings['enabled'] : '';
             $screen = get_current_screen();
             if ($screen->id == "settings_page_paypal-for-woocommerce") {
-                $processed = (isset($_GET['processed']) ) ? $_GET['processed'] : FALSE;
-                if ($processed) {
+                // The bulk tool sends a count, or "zero".
+                $processed = isset($_GET['processed']) ? wc_clean(wp_unslash($_GET['processed'])) : '';
+                if (is_string($processed) && $processed) {
                     echo '<div class="updated">';
-                    echo '<p>' . sprintf(__('Action completed; %s records processed. ', 'paypal-for-woocommerce'), ($processed == 'zero') ? 0 : $processed) . '</p>';
+                    echo '<p>' . sprintf(__('Action completed; %s records processed. ', 'paypal-for-woocommerce'), absint($processed)) . '</p>';
                     echo '</div>';
                 }
             }
