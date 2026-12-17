@@ -1305,8 +1305,8 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
                 }
                 $checkout_details = angelleye_ppcp_get_mapped_billing_address($this->checkout_details, !$this->set_billing_address);
                 echo WC()->countries->get_formatted_address($checkout_details);
-                echo!empty($checkout_details['email']) ? '<p class="angelleye-woocommerce-customer-details-email">' . $checkout_details['email'] . '</p>' : '';
-                echo!empty($checkout_details['phone']) ? '<p class="angelleye-woocommerce-customer-details-phone">' . $checkout_details['phone'] . '</p>' : '';
+                echo!empty($checkout_details['email']) ? '<p class="angelleye-woocommerce-customer-details-email">' . esc_html($checkout_details['email']) . '</p>' : '';
+                echo!empty($checkout_details['phone']) ? '<p class="angelleye-woocommerce-customer-details-phone">' . esc_html($checkout_details['phone']) . '</p>' : '';
                 ?>
         </div>
             <?php
@@ -2344,7 +2344,8 @@ class AngellEYE_PayPal_PPCP_Smart_Button {
 
     public function add_order_checkout_data_for_direct_checkouts($fragments) {
         $paymentData = $this->payment_request->ae_get_updated_checkout_payment_data();
-        $fragments['angelleye_payments_data'] = json_encode($paymentData);
+        // Printed inside HTML by add_cart_data_in_html(), so keep tags out of the JSON.
+        $fragments['angelleye_payments_data'] = wp_json_encode($paymentData, JSON_HEX_TAG);
         return $fragments;
     }
 

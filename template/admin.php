@@ -34,10 +34,12 @@ $gateway = isset($_GET['gateway']) ? wc_clean($_GET['gateway']) : 'paypal_paymen
             ?>
             <div class="wrap">
                 <?php
-                if (isset($_POST['submit']) && !empty($_POST['submit'])) {
+                if (!empty($_POST['submit']) && (!current_user_can('manage_options') || !isset($_POST['pfw_tools_settings_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['pfw_tools_settings_nonce'])), 'pfw_tools_settings'))) {
+                    echo '<div class="error"><p>' . esc_html__('Settings were not saved. Please reload the page and try again.', 'paypal-for-woocommerce') . '</p></div>';
+                } elseif (!empty($_POST['submit'])) {
                     update_option('Force_tls_one_point_two', (isset($_POST['Force_tls_one_point_two']) && wc_clean($_POST['Force_tls_one_point_two']) == 'on') ? 'yes' : 'no' );
                     update_option('pfw_hide_frontend_mark', (isset($_POST['pfw_hide_frontend_mark']) && wc_clean($_POST['pfw_hide_frontend_mark']) == 'on') ? 'yes' : 'no' );
-                    update_option('change_proceed_checkout_button_text', isset($_POST['change_proceed_checkout_button_text']) ? wc_clean($_POST['change_proceed_checkout_button_text']) : '' );
+                    update_option('change_proceed_checkout_button_text', isset($_POST['change_proceed_checkout_button_text']) ? wc_clean(wp_unslash($_POST['change_proceed_checkout_button_text'])) : '' );
                     echo '<div class="updated"><p>' . __('Settings were saved successfully.', 'paypal-for-woocommerce') . '</p></div>';
                 }
                 $Force_tls_one_point_two = get_option('Force_tls_one_point_two');
@@ -169,6 +171,7 @@ $gateway = isset($_GET['gateway']) ? wc_clean($_GET['gateway']) : 'paypal_paymen
                     </div>
                     <div class="angelleye-paypal-for-woocommerce-shipping-tools-wrap">
                         <form method="post">
+                            <?php wp_nonce_field('pfw_tools_settings', 'pfw_tools_settings_nonce'); ?>
                             <table class="form-table">
                                 <tbody>
                                     <tr valign="top" class="">
@@ -187,7 +190,7 @@ $gateway = isset($_GET['gateway']) ? wc_clean($_GET['gateway']) : 'paypal_paymen
                                         <td class="forminp forminp-checkbox">
                                             <fieldset>
                                                 <div>
-                                                    <input type="text" class="regular-text" name="change_proceed_checkout_button_text" value="<?php echo $change_proceed_checkout_button_text; ?>"><span><br/><?php echo __('Set a value here to override the "Proceed to Checkout" text displayed on the WooCommerce cart page.', 'paypal-for-woocommerce'); ?></span>
+                                                    <input type="text" class="regular-text" name="change_proceed_checkout_button_text" value="<?php echo esc_attr($change_proceed_checkout_button_text); ?>"><span><br/><?php echo __('Set a value here to override the "Proceed to Checkout" text displayed on the WooCommerce cart page.', 'paypal-for-woocommerce'); ?></span>
                                                 </div> 														
                                             </fieldset>
                                         </td>

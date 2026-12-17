@@ -1155,7 +1155,7 @@ class AngellEYE_Utility {
                     foreach ($posts_array as $post):
                         ?>
                         <tr>
-                            <td><?php echo $post->post_title; ?></td>
+                            <td><?php echo esc_html($post->post_title); ?></td>
                             <td>
                                 <?php
                                 $time = get_post_meta($post->ID, 'TIMESTAMP', true);
@@ -1678,7 +1678,7 @@ class AngellEYE_Utility {
         <h3>
         <?php _e('Billing Agreement Details', 'paypal-for-woocommerce'); ?>
         </h3>
-        <p> <?php echo $billing_agreement_id; ?></p> <?php
+        <p> <?php echo esc_html($billing_agreement_id); ?></p> <?php
     }
 
     public static function angelleye_paypal_for_woocommerce_is_set_sandbox_product($order_id = null) {

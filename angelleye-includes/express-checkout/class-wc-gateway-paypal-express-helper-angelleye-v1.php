@@ -558,8 +558,8 @@ class Angelleye_PayPal_Express_Checkout_Helper {
                     $formatted_address = str_replace('<br/>-<br/>', '<br/>', $formatted_address);
                     echo $formatted_address;
                     if (!empty($shipping_details)) {
-                        echo!empty($email) ? '<p class="angelleye-woocommerce-customer-details-email">' . $email . '</p>' : '';
-                        echo!empty($phone) ? '<p class="angelleye-woocommerce-customer-details-phone">' . $phone . '</p>' : '';
+                        echo!empty($email) ? '<p class="angelleye-woocommerce-customer-details-email">' . esc_html($email) . '</p>' : '';
+                        echo!empty($phone) ? '<p class="angelleye-woocommerce-customer-details-phone">' . esc_html($phone) . '</p>' : '';
                     }
                     ?>
                 </address>

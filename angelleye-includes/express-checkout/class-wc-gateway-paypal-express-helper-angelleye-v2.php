@@ -365,9 +365,10 @@ class Angelleye_PayPal_Express_Checkout_Helper {
     public function angelleye_ppcp_add_order_id() {
         global $wp;
         $order_id = absint($wp->query_vars['order-pay']);
+        $order_key = isset($_GET['key']) && is_string($_GET['key']) ? wc_clean(wp_unslash($_GET['key'])) : '';
         ?>
         <input type="hidden" name="pay_for_order" value="<?php echo $order_id; ?>" />
-        <input type="hidden" name="pay_for_order_key" value="<?php echo $_GET['key']; ?>" />
+        <input type="hidden" name="pay_for_order_key" value="<?php echo esc_attr($order_key); ?>" />
         <?php
     }
 
@@ -577,8 +578,8 @@ class Angelleye_PayPal_Express_Checkout_Helper {
                     $formatted_address = str_replace('<br/>-<br/>', '<br/>', $formatted_address);
                     echo $formatted_address;
                     if (!empty($shipping_details)) {
-                        echo!empty($email) ? '<p class="angelleye-woocommerce-customer-details-email">' . $email . '</p>' : '';
-                        echo!empty($phone) ? '<p class="angelleye-woocommerce-customer-details-phone">' . $phone . '</p>' : '';
+                        echo!empty($email) ? '<p class="angelleye-woocommerce-customer-details-email">' . esc_html($email) . '</p>' : '';
+                        echo!empty($phone) ? '<p class="angelleye-woocommerce-customer-details-phone">' . esc_html($phone) . '</p>' : '';
                     }
                     ?>
                 </address>
