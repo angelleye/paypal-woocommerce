@@ -1044,6 +1044,36 @@ if (!function_exists('angelleye_ppcp_is_apple_pay_recurring_token')) {
 
 }
 
+if (!function_exists('angelleye_ppcp_get_current_subscription')) {
+
+    /**
+     * The customer's own subscription whose payment method is being changed, or that the
+     * checkout is renewing: an early renewal ("Renew now") or an unpaid renewal order.
+     *
+     * WooCommerce Subscriptions sends both kinds of renewal through the cart.
+     *
+     * @return WC_Subscription|null
+     */
+    function angelleye_ppcp_get_current_subscription() {
+        if (!function_exists('wcs_get_subscription') || !is_user_logged_in()) {
+            return null;
+        }
+        $subscription_id = 0;
+        if (angelleye_ppcp_is_subs_change_payment()) {
+            $subscription_id = isset($_GET['change_payment_method']) ? absint(wp_unslash($_GET['change_payment_method'])) : 0;
+        } elseif (function_exists('wcs_cart_contains_renewal') && !empty(WC()->cart)) {
+            $cart_item = wcs_cart_contains_renewal();
+            $subscription_id = !empty($cart_item['subscription_renewal']['subscription_id']) ? absint($cart_item['subscription_renewal']['subscription_id']) : 0;
+        }
+        $subscription = $subscription_id > 0 ? wcs_get_subscription($subscription_id) : false;
+        if (!$subscription || (int) $subscription->get_customer_id() !== get_current_user_id()) {
+            return null;
+        }
+        return $subscription;
+    }
+
+}
+
 if (!function_exists('angelleye_ppcp_get_subscription_payment_token')) {
 
     /**
