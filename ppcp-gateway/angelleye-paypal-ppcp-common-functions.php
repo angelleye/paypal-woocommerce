@@ -872,6 +872,22 @@ if (!function_exists('angelleye_ppcp_is_cart_subscription')) {
 
 }
 
+if (!function_exists('angelleye_ppcp_is_order_subscription')) {
+
+    /**
+     * Whether an order belongs to a subscription, as its first payment, a
+     * renewal, a resubscribe or a switch.
+     *
+     * @param WC_Order|int $order
+     * @return bool
+     */
+    function angelleye_ppcp_is_order_subscription($order) {
+        return !empty($order) && function_exists('wcs_order_contains_subscription')
+                && wcs_order_contains_subscription($order, 'any');
+    }
+
+}
+
 if (!function_exists('angelleye_ppcp_is_store_api_request')) {
 
     /**
@@ -916,6 +932,11 @@ if (!function_exists('angelleye_ppcp_is_save_payment_method')) {
                 $is_enable = true;
                 break;
             }
+        }
+        // On the order-pay page the subscription is in the order, not the cart.
+        if (!$is_enable && 'apple_pay' === AngellEye_Session_Manager::get('used_payment_method', '')
+                && angelleye_ppcp_is_apple_pay_recurring_token()) {
+            $is_enable = true;
         }
         // When tokenization is enabled and request originates from product/cart page
         // (or checkout_top), the save-payment-method checkbox is not in the serialized
@@ -1032,10 +1053,19 @@ if (!function_exists('angelleye_ppcp_is_apple_pay_recurring_token')) {
      * force-enables vaulting off the checkout page - neither of which the
      * Apple Pay button looks at.
      *
+     * On the order-pay page the button goes by the order being paid, see
+     * isSubscriptionRequired(), so whatever is left in the cart is ignored.
+     *
      * @return bool
      */
     function angelleye_ppcp_is_apple_pay_recurring_token() {
-        if (angelleye_ppcp_is_cart_subscription()) {
+        if (isset($_GET['from'], $_POST['woo_order_id']) && 'pay_page' === $_GET['from']) {
+            $is_subscription = angelleye_ppcp_is_order_subscription(absint($_POST['woo_order_id']))
+                    || angelleye_ppcp_is_subs_change_payment();
+        } else {
+            $is_subscription = angelleye_ppcp_is_cart_subscription();
+        }
+        if ($is_subscription) {
             return true;
         }
         return isset($_POST['wc-angelleye_ppcp_apple_pay-new-payment-method'])

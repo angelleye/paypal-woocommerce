@@ -66,7 +66,20 @@ class WC_Gateway_Google_Pay_AngellEYE extends WC_Gateway_PPCP_AngellEYE {
     }
 
     public function is_available() {
-        return $this->ppcp_enabled === true && $this->enable_google_pay == true && $this->is_credentials_set();
+        return $this->ppcp_enabled === true && $this->enable_google_pay == true && $this->is_credentials_set() && !$this->is_paying_for_subscription_order();
+    }
+
+    /**
+     * Google Pay cannot be saved for renewals. WooCommerce Subscriptions removes
+     * such gateways at checkout, but not on the order-pay page, where the button
+     * is not loaded for these orders and the option would do nothing.
+     */
+    private function is_paying_for_subscription_order(): bool {
+        if (!is_checkout_pay_page()) {
+            return false;
+        }
+        $order = wc_get_order(absint(get_query_var('order-pay')));
+        return is_a($order, 'WC_Order') && AngellEYE_PayPal_PPCP_Payment::instance()->isSubscriptionRequired($order);
     }
 
     public function payment_fields() {
