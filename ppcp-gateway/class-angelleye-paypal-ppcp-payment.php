@@ -3362,7 +3362,9 @@ class AngellEYE_PayPal_PPCP_Payment {
                 'httpversion' => '1.1',
                 'blocking' => true,
                 'headers' => array('Content-Type' => 'application/json', 'Authorization' => '', "prefer" => "return=representation", 'PayPal-Request-Id' => $this->generate_request_id(), 'Paypal-Auth-Assertion' => $this->angelleye_ppcp_multi_account_paypalauthassertion($value)),
-                'body' => wp_json_encode($body_request),
+                // Must stay an array: request() drops a body that is already encoded, and
+                // PayPal refunds the whole capture when it gets no amount.
+                'body' => $body_request,
                 'cookies' => array()
             );
             $this->api_response = $this->api_request->request($paypal_refund_api . $transaction_id . '/refund', $args, 'refund_order');
