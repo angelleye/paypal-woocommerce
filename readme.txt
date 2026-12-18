@@ -4,7 +4,7 @@ Donate link: https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_i
 Tags: woocommerce, paypal, express checkout, payments pro, angelleye, payflow, dodirectpayment, apple pay, google play, braintree, payments advanced, rest, credit cards, credit card payments, payments, payment
 Requires at least: 5.8
 Tested up to: 7.2
-Stable tag: 4.6.20
+Stable tag: 4.6.21
 License: GPLv3
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -126,6 +126,20 @@ Automatic updates should work great for you.  As always, though, we recommend ba
 * If you are unsure, you may need to [contact PayPal](https://www.paypal.com/us/webapps/helpcenter/helphub/home/) and request the information.  Just let them know you need to enable a Payments Pro plugin on your website, but you're unsure whether you should use Website Payments Pro 3.0(DoDirectPayment) or Payments Pro 2.0 (PayFlow).  They can confirm which one you need to use.
 
 == Changelog ==
+
+= 4.6.21 - 12.19.2026 =
+* Feature - PayPal and Advanced Credit Card are now offered on the Checkout block when the cart contains a subscription. ([2322](https://github.com/angelleye/paypal-woocommerce/issues/2322))
+* Feature - The 3D Secure setting is now applied when a customer saves a new card, and closing the 3D Secure window shows an error. ([2325](https://github.com/angelleye/paypal-woocommerce/issues/2325))
+* Tweak - After a customer approves the payment with the PayPal button on the cart or product page, the approved PayPal order is now captured, instead of a new payment being taken from the customer's saved PayPal account. ([2336](https://github.com/angelleye/paypal-woocommerce/issues/2336))
+* Tweak - Renew now from the checkout now selects the subscription's saved card instead of the customer's default card. ([2330](https://github.com/angelleye/paypal-woocommerce/issues/2330))
+* Fix - Partial refunds of PayPal for WooCommerce Multi-Account Management orders now refund only the requested amount, with the refund reason, instead of the whole payment. ([2334](https://github.com/angelleye/paypal-woocommerce/issues/2334))
+* Fix - Braintree and other payment methods can now complete the payment on the Pay for order page when Advanced Credit Card is enabled, and every Braintree Hosted Fields error now shows a message. ([2319](https://github.com/angelleye/paypal-woocommerce/issues/2319))
+* Fix - The Advanced Credit Card fields now load on the subscription Change payment page. The new card is saved first, so a declined or cancelled card leaves the subscription unchanged, and a card PayPal refuses shows a readable message. ([2321](https://github.com/angelleye/paypal-woocommerce/issues/2321))
+* Fix - A Braintree card can now be saved on Add payment method when Drop-in is disabled and Advanced Credit Card is enabled. ([2327](https://github.com/angelleye/paypal-woocommerce/issues/2327))
+* Fix - Subscription orders are now recognised on the Pay for order page: Apple Pay saves a recurring token for them and Google Pay is no longer offered. ([2329](https://github.com/angelleye/paypal-woocommerce/issues/2329))
+* Fix - Removed the outdated copies of the WooCommerce order items templates, which caused PHP 8.5 deprecation notices, hid shipping item details and showed the old Add tax popup on the order edit screen. ([2338](https://github.com/angelleye/paypal-woocommerce/issues/2338))
+* Tweak - Improved the PayPal API log output.
+* Tweak - Hardened security.
 
 = 4.6.20 - 12.12.2026 =
 * Feature - Added the save card option, saved cards and 3D Secure to the Advanced Credit Card gateway on the Checkout block. ([2293](https://github.com/angelleye/paypal-woocommerce/issues/2293))
