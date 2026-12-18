@@ -104,7 +104,8 @@ if (!class_exists('AngellEYE_Gateway_Paypal')) {
             add_filter("{$prefix}plugin_action_links_$basename", array($this, 'plugin_action_links'), 10, 4);
             add_action('init', array($this, 'load_plugin_textdomain'));
             add_action('wp_loaded', array($this, 'load_cartflow_pro_plugin'), 20);
-            add_action('add_meta_boxes', array($this, 'add_meta_boxes'), 32);
+            add_action('woocommerce_admin_order_item_headers', array($this, 'add_shipment_tracking_column_header'), 10, 1);
+            add_action('woocommerce_admin_order_item_values', array($this, 'add_shipment_tracking_column_value'), 10, 3);
             add_action('plugins_loaded', array($this, 'load_funnelkit_pro_plugin_compatible_gateways'), 5);
             add_action('admin_notices', array($this, 'admin_notices'));
             add_action('admin_init', array($this, 'set_ignore_tag'));
@@ -1623,13 +1624,52 @@ if (!class_exists('AngellEYE_Gateway_Paypal')) {
             }
         }
 
-        public function add_meta_boxes() {
-            $screen = ae_get_shop_order_screen_id();
-            if (ae_is_active_screen($screen)) {
-                require_once plugin_dir_path(__FILE__) . 'ppcp-gateway/admin/class-wc-meta-box-order-items-ppcp.php';
-                remove_meta_box('woocommerce-order-items', $screen, 'normal');
-                add_meta_box('woocommerce-order-items', __('Items', 'woocommerce'), 'Custom_WC_Meta_Box_Order_Items::output', $screen, 'normal', 'high');
+        /**
+         * The PayPal Shipment Tracking add-on adds a per-item tracking column
+         * to the order Items table; the "PayPal Shipment" button shows it.
+         */
+        private function is_shipment_tracking_column_enabled() {
+            return defined('ANGELLEYE_PAYPAL_WOOCOMMERCE_SHIPMENT_TRACKING_VERSION');
+        }
+
+        /**
+         * Header cell of the hidden Shipment Tracking column.
+         *
+         * Uses WooCommerce's own hook for extra item columns, so the core
+         * templates stay in use and the column survives AJAX reloads.
+         *
+         * @param WC_Order $order Order being edited.
+         */
+        public function add_shipment_tracking_column_header($order) {
+            if (!$this->is_shipment_tracking_column_enabled()) {
+                return;
             }
+            echo '<th class="ppcp_shipment_tracking" width="5%" style="display: none;">' . esc_html__('Shipment Tracking', 'paypal-for-woocommerce') . '</th>';
+        }
+
+        /**
+         * Shipment Tracking cell for every row of the Items table.
+         *
+         * WooCommerce fires this for line items, shipping, fees and refunds, so
+         * each row gets a cell and the table stays aligned. Line items show the
+         * add-on's tracking widget.
+         *
+         * @param WC_Product|null                $product Product of a line item, null otherwise.
+         * @param WC_Order_Item|WC_Order_Refund $item    Row item.
+         * @param int                            $item_id Item ID.
+         */
+        public function add_shipment_tracking_column_value($product, $item, $item_id) {
+            if (!$this->is_shipment_tracking_column_enabled()) {
+                return;
+            }
+            echo '<td class="ppcp_shipment_tracking" width="5%" style="display: none;">';
+            if ($item instanceof WC_Order_Item_Product) {
+                $order = $item->get_order();
+                if ($order) {
+                    do_action('ppcp_angelleye_display_shipment_widget_order_item', absint($item_id), $order);
+                }
+            }
+            echo '</td>';
         }
     }
 
