@@ -450,6 +450,14 @@ class WC_Gateway_PPCP_AngellEYE extends WC_Payment_Gateway {
             }
             $order->save();
             $saved_tokens = ['wc-angelleye_ppcp_apple_pay-payment-token', 'wc-angelleye_ppcp-payment-token'];
+            // The buyer already approved a PayPal order (cart / product button, then the
+            // confirm step): capture that order. A saved token posted with it must not
+            // start a different payment, which would leave the approved order uncaptured.
+            $has_approved_paypal_order = !empty($angelleye_ppcp_paypal_order_id)
+                && (!empty($_POST['paypal_order_id']) || !empty(AngellEye_Session_Manager::get('paypal_transaction_details')));
+            if ($has_approved_paypal_order) {
+                $saved_tokens = [];
+            }
             $token_id = null;
             foreach ($saved_tokens as $saved_token) {
                 if (!empty($_POST[$saved_token]) && $_POST[$saved_token] !== 'new') {
